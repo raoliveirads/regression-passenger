@@ -24,9 +24,7 @@ dependencies = [
     "numpy",
     "pandas",
     "pip",
-    "pytest",
     "python-dotenv",
-    "ruff",
     "scikit-learn",
     "tqdm",
     "typer",
@@ -45,4 +43,10 @@ extend-select = ["I"]  # Add import sorting
 [tool.ruff.lint.isort]
 known-first-party = ["regression_passenger"]
 force-sort-within-sections = true
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.16.6",
+]
 
