@@ -1,39 +1,13 @@
-from pathlib import Path
-
-from loguru import logger
-from tqdm import tqdm
-import typer
-
-from regression_passenger.config import PROCESSED_DATA_DIR, RAW_DATA_DIR
-
-app = typer.Typer()
-
-
-@app.command()
-def main(
-    # ---- REPLACE DEFAULT PATHS AS APPROPRIATE ----
-    input_path: Path = RAW_DATA_DIR / "dataset.csv",
-    output_path: Path = PROCESSED_DATA_DIR / "dataset.csv",
-    # ----------------------------------------------
-):
-    # ---- REPLACE THIS WITH YOUR OWN CODE ----
-    logger.info("Processing dataset...")
-    for i in tqdm(range(10), total=10):
-        if i == 5:
-            logger.info("Something happened for iteration 5.")
-    logger.success("Processing dataset complete.")
-    # -----------------------------------------
-
-
-if __name__ == "__main__":
-    app()
-
-
 """Data loading and validation utilities for ANAC monthly movement files."""
 
 from pathlib import Path
 
+from loguru import logger
 import pandas as pd
+from tqdm import tqdm
+import typer
+
+from regression_passenger.config import PROCESSED_DATA_DIR, RAW_DATA_DIR
 
 # Columns as documented in metadados_movimentacao_aeroportuaria.md,
 # confirmed empirically against the January 2024 file.
@@ -76,6 +50,14 @@ BUSINESS_KEY_COLUMNS = [
     "HH_PREVISTO",
 ]
 
+PASSENGER_COLUMNS = [
+    "QT_PAX_LOCAL",
+    "QT_PAX_CONEXAO_DOMESTICO",
+    "QT_PAX_CONEXAO_INTERNACIONAL",
+]
+
+GENERAL_AVIATION_OPERATOR = "GERAL"
+
 
 def read_raw_month(path: Path) -> pd.DataFrame:
     """Read one ANAC monthly movement CSV.
@@ -108,6 +90,105 @@ def validate_schema(df: pd.DataFrame, source: str) -> list[str]:
     return issues
 
 
+def is_commercial(df: pd.DataFrame) -> pd.Series:
+    """True for rows representing commercial (non general-aviation) movements.
+
+    ANAC's own metadata defines NR_AERONAVE_OPERADOR == "GERAL" as the code
+    used when a movement is not commercial aviation. General aviation flights
+    lack a real flight number (NR_VOO_NUMERO is "0" as a placeholder), which
+    breaks any business key built on flight number + schedule -- and, since
+    they carry no fare-paying passengers, are out of scope for this
+    project's regression target regardless.
+    """
+    return df["NR_AERONAVE_OPERADOR"] != GENERAL_AVIATION_OPERATOR
+
+
+def deduplicate_commercial(df: pd.DataFrame) -> pd.DataFrame:
+    """Drop duplicate commercial movements sharing the same business key.
+
+    Two causes investigated before applying this: (1) multi-leg flights --
+    the same physical departure reported once per subsequent stop,
+    confirmed via NR_VOO_OUTRO_AEROPORTO being the only differing column in
+    ~97-98% of duplicate groups in the three highest-volume months
+    (Jan/Aug/Sep 2025); and (2) a small unexplained residual elsewhere
+    (~0.02% of commercial rows). Both are handled uniformly by keeping the
+    first occurrence per business key.
+
+    Rows with a null value in any business-key column are deliberately
+    excluded from this check and passed through untouched: pandas'
+    duplicated()/drop_duplicates() treats NaN == NaN as equal, which would
+    otherwise collide genuinely distinct flights that merely share an
+    incomplete key (the same false-duplicate artifact investigated in the
+    original business-key analysis) -- a bug caught empirically (129/73196
+    rows in one month were being dropped this way, 96.9% of them with a
+    null key, before this exclusion was added).
+    """
+    commercial = df[is_commercial(df)]
+    key_is_null = commercial[BUSINESS_KEY_COLUMNS].isna().any(axis=1)
+    complete_key = commercial[~key_is_null]
+    incomplete_key = commercial[key_is_null]
+
+    deduped_complete = complete_key.drop_duplicates(subset=BUSINESS_KEY_COLUMNS, keep="first")
+    return pd.concat([deduped_complete, incomplete_key]).sort_index()
+
+
+def filter_departures(df: pd.DataFrame) -> pd.DataFrame:
+    """Keep only departure movements (NR_MOVIMENTO_TIPO == "D").
+
+    Each physical flight is reported twice in the raw data -- once as an
+    arrival at the destination airport, once as a departure at the origin.
+    Keeping both would double-count the same flight instance when computing
+    per-flight statistics or route-level aggregates.
+    """
+    return df[df["NR_MOVIMENTO_TIPO"] == "D"]
+
+
+def compute_target(df: pd.DataFrame) -> pd.Series:
+    """Total boarded passengers per departure -- the regression target.
+
+    Sums local, domestic-connection and international-connection
+    passengers. `fillna(0)` is defensive, not corrective: checked across a
+    representative month (Oct/2025), none of the three columns has any null
+    among commercial departures -- unlike most other columns in this
+    dataset, these are consistently populated. Kept in case a future month
+    diverges, not because it's silently patching a real gap today.
+    """
+    return df[PASSENGER_COLUMNS].astype(float).fillna(0).sum(axis=1)
+
+
+# Service types whose IATA "Type of Operation" is Passenger-only, with no
+# cargo/mail/ferry/test/military/training alternative built into the code
+# itself (see metadados_movimentacao_aeroportuaria.md). Only "J" was
+# investigated in depth (day-level and airline-level pattern in a confirmed
+# anomaly window); the others are included by analogy to the same IATA
+# category, not individually verified -- a declared limitation, not a
+# silent assumption.
+PASSENGER_ONLY_SERVICE_TYPES = ["J", "S", "U", "G", "B", "C"]
+
+
+def flag_suspected_corruption(df: pd.DataFrame, target: pd.Series) -> pd.Series:
+    """Flag departures where a zero target has no structural justification.
+
+    Codes like F (loose-loaded cargo), M (mail only), P (positioning/ferry)
+    and H (charter cargo/mail) structurally justify zero passengers -- the
+    code itself explains it. PASSENGER_ONLY_SERVICE_TYPES codes don't have
+    that built-in alternative, so a zero there is more likely a reporting
+    gap than a real outcome. Confirmed for "J" specifically: a sustained,
+    airline-concentrated anomaly window (AZU, Sep 1-17/2024, ~10x the
+    baseline zero rate) that doesn't fit a legitimate demand explanation.
+
+    Undocumented codes Y and Z were checked empirically rather than
+    assumed: both have zero as their median AND 75th percentile (zero is
+    their *typical* outcome, not an anomaly), so they're treated like the
+    other structurally-zero codes and excluded from this flag.
+
+    This only flags rows -- it doesn't drop or impute anything. The
+    decision of what to do with flagged rows (exclude, impute, weight down)
+    belongs to Phase 5 (data preparation), not this EDA phase.
+    """
+    return df["NR_SERVICE_TYPE"].isin(PASSENGER_ONLY_SERVICE_TYPES) & (target == 0)
+
+
 def profile_month(df: pd.DataFrame, source: str) -> dict:
     """Basic data quality profile for one month's file."""
     commercial = df[is_commercial(df)].dropna(subset=BUSINESS_KEY_COLUMNS)
@@ -125,35 +206,24 @@ def profile_month(df: pd.DataFrame, source: str) -> dict:
     }
 
 
-GENERAL_AVIATION_OPERATOR = "GERAL"
+app = typer.Typer()
 
 
-def is_commercial(df: pd.DataFrame) -> pd.Series:
-    """True for rows representing commercial (non general-aviation) movements.
+@app.command()
+def main(
+    # ---- REPLACE DEFAULT PATHS AS APPROPRIATE ----
+    input_path: Path = RAW_DATA_DIR / "dataset.csv",
+    output_path: Path = PROCESSED_DATA_DIR / "dataset.csv",
+    # ----------------------------------------------
+):
+    # ---- REPLACE THIS WITH YOUR OWN CODE ----
+    logger.info("Processing dataset...")
+    for i in tqdm(range(10), total=10):
+        if i == 5:
+            logger.info("Something happened for iteration 5.")
+    logger.success("Processing dataset complete.")
+    # -----------------------------------------
 
-    ANAC's own metadata defines NR_AERONAVE_OPERADOR == "GERAL" as the code
-    used when a movement is not commercial aviation. General aviation flights
-    lack a real flight number (NR_VOO_NUMERO is "0" as a placeholder), which
-    breaks any business key built on flight number + schedule -- and, since
-    they carry no fare-paying passengers, are out of scope for this
-    project's regression target regardless.
-    """
-    return df["NR_AERONAVE_OPERADOR"] != GENERAL_AVIATION_OPERATOR
 
-
-def deduplicate_commercial(df: pd.DataFrame) -> pd.DataFrame:
-    """Drop duplicate commercial movements sharing the same business key.
-
-    Investigated two causes before applying this uniformly:
-    (1) multi-leg flights -- the same physical departure reported once per
-    subsequent stop, confirmed via NR_VOO_OUTRO_AEROPORTO being the only
-    differing column in ~97-98% of duplicate groups in the three
-    highest-volume months (Jan/Aug/Sep 2025), and 33-67% in four more
-    months; and (2) an unexplained residual in the other months. The
-    residual is negligible in volume (~626 duplicate groups across all 24
-    months, ~0.02% of ~3.34M commercial rows) relative to the cost of
-    investigating further, so both causes are handled the same way here:
-    keep the first occurrence per business key.
-    """
-    commercial = df[is_commercial(df)]
-    return commercial.drop_duplicates(subset=BUSINESS_KEY_COLUMNS, keep="first")
+if __name__ == "__main__":
+    app()
