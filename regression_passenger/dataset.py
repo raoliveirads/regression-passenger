@@ -143,6 +143,18 @@ def filter_departures(df: pd.DataFrame) -> pd.DataFrame:
     return df[df["NR_MOVIMENTO_TIPO"] == "D"]
 
 
+# Passenger service types in scope (see premissas_e_limitacoes.md and
+# ANAC Resolution 372/2015): J scheduled normal, G additional normal,
+# B additional shuttle, C passenger-only charter. Cargo, mail, ferry,
+# military, test and training movements are outside the business problem.
+IN_SCOPE_SERVICE_TYPES = ["J", "G", "B", "C"]
+
+
+def filter_passenger_service(df: pd.DataFrame) -> pd.DataFrame:
+    """Keep only passenger service types that belong to the business problem."""
+    return df[df["NR_SERVICE_TYPE"].isin(IN_SCOPE_SERVICE_TYPES)]
+
+
 def compute_target(df: pd.DataFrame) -> pd.Series:
     """Total boarded passengers per departure -- the regression target.
 
