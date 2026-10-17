@@ -1,10 +1,8 @@
-# Data
-data/raw/*
-data/interim/*
-data/processed/*
-!data/raw/.gitkeep
-!data/interim/.gitkeep
-!data/processed/.gitkeep
+# Data: contents are versioned by DVC, not Git.
+# Ignore everything under data/, but keep directories and DVC pointer files trackable.
+/data/**
+!/data/**/
+!/data/**/*.dvc
 
 # Mac OS-specific storage files
 .DS_Store
