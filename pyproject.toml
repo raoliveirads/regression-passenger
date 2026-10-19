@@ -24,6 +24,7 @@ dependencies = [
     "numpy",
     "pandas",
     "pip",
+    "pyarrow>=26.0.0",
     "python-dotenv",
     "scikit-learn",
     "tqdm",

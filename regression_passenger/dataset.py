@@ -7,7 +7,7 @@ import pandas as pd
 from tqdm import tqdm
 import typer
 
-from regression_passenger.config import PROCESSED_DATA_DIR, RAW_DATA_DIR
+from regression_passenger.config import INTERIM_DATA_DIR, RAW_DATA_DIR
 
 # Columns as documented in metadados_movimentacao_aeroportuaria.md,
 # confirmed empirically against the January 2024 file.
@@ -223,18 +223,38 @@ app = typer.Typer()
 
 @app.command()
 def main(
-    # ---- REPLACE DEFAULT PATHS AS APPROPRIATE ----
-    input_path: Path = RAW_DATA_DIR / "dataset.csv",
-    output_path: Path = PROCESSED_DATA_DIR / "dataset.csv",
-    # ----------------------------------------------
-):
-    # ---- REPLACE THIS WITH YOUR OWN CODE ----
-    logger.info("Processing dataset...")
-    for i in tqdm(range(10), total=10):
-        if i == 5:
-            logger.info("Something happened for iteration 5.")
-    logger.success("Processing dataset complete.")
-    # -----------------------------------------
+    input_dir: Path = RAW_DATA_DIR,
+    output_path: Path = INTERIM_DATA_DIR / "departures.parquet",
+) -> None:
+    """Consolidate all monthly ANAC files into a single interim dataset.
+
+    Applies the Phase 4 scope to each month, in this order: commercial
+    aviation only, departures only, passenger service types J/G/B/C, and
+    business-key deduplication. Columns are kept as strings on purpose:
+    type casting, null handling and the target column are later steps.
+    """
+    files = sorted(input_dir.glob("Movimentacoes_Aeroportuarias_*.csv"))
+    if not files:
+        raise typer.BadParameter(f"No ANAC monthly files found in {input_dir}")
+    logger.info(f"Found {len(files)} monthly files in {input_dir}")
+
+    frames = []
+    for path in tqdm(files, desc="Processing months"):
+        month = read_raw_month(path)
+
+        # Fail fast: a month with a different schema would silently produce
+        # misaligned columns after concatenation.
+        issues = validate_schema(month, source=path.name)
+        if issues:
+            raise ValueError(f"Schema check failed: {issues}")
+
+        month = filter_passenger_service(filter_departures(month[is_commercial(month)]))
+        frames.append(deduplicate_commercial(month))
+
+    interim = pd.concat(frames, ignore_index=True)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    interim.to_parquet(output_path, index=False)
+    logger.success(f"Wrote {len(interim):,} rows to {output_path}")
 
 
 if __name__ == "__main__":
