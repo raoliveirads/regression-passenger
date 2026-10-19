@@ -1,0 +1,9 @@
+stages:
+  build_interim:
+    cmd: python -m regression_passenger.dataset
+    deps:
+    - data/raw
+    - regression_passenger/config.py
+    - regression_passenger/dataset.py
+    outs:
+    - data/interim/departures.parquet
