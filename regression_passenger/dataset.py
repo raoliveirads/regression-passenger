@@ -8,55 +8,14 @@ from tqdm import tqdm
 import typer
 
 from regression_passenger.config import INTERIM_DATA_DIR, RAW_DATA_DIR
-
-# Columns as documented in metadados_movimentacao_aeroportuaria.md,
-# confirmed empirically against the January 2024 file.
-EXPECTED_COLUMNS = [
-    "ANO",
-    "MES",
-    "NR_AEROPORTO_REFERENCIA",
-    "NR_MOVIMENTO_TIPO",
-    "NR_AERONAVE_MARCAS",
-    "NR_AERONAVE_TIPO",
-    "NR_AERONAVE_OPERADOR",
-    "NR_VOO_OUTRO_AEROPORTO",
-    "NR_VOO_NUMERO",
-    "NR_SERVICE_TYPE",
-    "NR_NATUREZA",
-    "DT_PREVISTO",
-    "HH_PREVISTO",
-    "DT_CALCO",
-    "HH_CALCO",
-    "DT_TOQUE",
-    "HH_TOQUE",
-    "NR_CABECEIRA",
-    "NR_BOX",
-    "NR_PONTE_CONECTOR_REMOTO",
-    "NR_TERMINAL",
-    "QT_PAX_LOCAL",
-    "QT_PAX_CONEXAO_DOMESTICO",
-    "QT_PAX_CONEXAO_INTERNACIONAL",
-    "QT_CORREIO",
-    "QT_CARGA",
-]
-
-# Columns expected to uniquely identify one movement record
-# (one aircraft, one flight, one scheduled departure/arrival slot).
-BUSINESS_KEY_COLUMNS = [
-    "NR_AEROPORTO_REFERENCIA",
-    "NR_MOVIMENTO_TIPO",
-    "NR_VOO_NUMERO",
-    "DT_PREVISTO",
-    "HH_PREVISTO",
-]
-
-PASSENGER_COLUMNS = [
-    "QT_PAX_LOCAL",
-    "QT_PAX_CONEXAO_DOMESTICO",
-    "QT_PAX_CONEXAO_INTERNACIONAL",
-]
-
-GENERAL_AVIATION_OPERATOR = "GERAL"
+from regression_passenger.schemas import (
+    BUSINESS_KEY_COLUMNS,
+    EXPECTED_COLUMNS,
+    GENERAL_AVIATION_OPERATOR,
+    IN_SCOPE_SERVICE_TYPES,
+    INTERIM_SCHEMA,
+    PASSENGER_COLUMNS,
+)
 
 
 def read_raw_month(path: Path) -> pd.DataFrame:
@@ -91,16 +50,22 @@ def validate_schema(df: pd.DataFrame, source: str) -> list[str]:
 
 
 def is_commercial(df: pd.DataFrame) -> pd.Series:
-    """True for rows representing commercial (non general-aviation) movements.
+    """True for commercial (non general-aviation) movements with a known operator.
 
     ANAC's own metadata defines NR_AERONAVE_OPERADOR == "GERAL" as the code
     used when a movement is not commercial aviation. General aviation flights
     lack a real flight number (NR_VOO_NUMERO is "0" as a placeholder), which
     breaks any business key built on flight number + schedule -- and, since
-    they carry no fare-paying passengers, are out of scope for this
-    project's regression target regardless.
+    they carry no fare-paying passengers, are out of scope regardless.
+
+    A missing operator is excluded as well: `!= "GERAL"` alone is True for
+    NaN, which let one row with an empty operator through (found by the
+    interim data contract: 1 row in Oct/2024 out of ~1.57M). Without an
+    operator a flight has no route (origin + airline), so it is unusable for
+    the model either way.
     """
-    return df["NR_AERONAVE_OPERADOR"] != GENERAL_AVIATION_OPERATOR
+    operator = df["NR_AERONAVE_OPERADOR"]
+    return operator.notna() & (operator != GENERAL_AVIATION_OPERATOR)
 
 
 def deduplicate_commercial(df: pd.DataFrame) -> pd.DataFrame:
@@ -141,13 +106,6 @@ def filter_departures(df: pd.DataFrame) -> pd.DataFrame:
     per-flight statistics or route-level aggregates.
     """
     return df[df["NR_MOVIMENTO_TIPO"] == "D"]
-
-
-# Passenger service types in scope (see premissas_e_limitacoes.md and
-# ANAC Resolution 372/2015): J scheduled normal, G additional normal,
-# B additional shuttle, C passenger-only charter. Cargo, mail, ferry,
-# military, test and training movements are outside the business problem.
-IN_SCOPE_SERVICE_TYPES = ["J", "G", "B", "C"]
 
 
 def filter_passenger_service(df: pd.DataFrame) -> pd.DataFrame:
@@ -252,6 +210,11 @@ def main(
         frames.append(deduplicate_commercial(month))
 
     interim = pd.concat(frames, ignore_index=True)
+
+    # Fail fast: refuse to write a dataset that breaks its contract.
+    # lazy=True collects every violation instead of stopping at the first one.
+    INTERIM_SCHEMA.validate(interim, lazy=True)
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     interim.to_parquet(output_path, index=False)
     logger.success(f"Wrote {len(interim):,} rows to {output_path}")

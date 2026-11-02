@@ -5,5 +5,6 @@ stages:
     - data/raw
     - regression_passenger/config.py
     - regression_passenger/dataset.py
+    - regression_passenger/schemas.py
     outs:
     - data/interim/departures.parquet
