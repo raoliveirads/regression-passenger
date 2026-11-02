@@ -23,6 +23,7 @@ dependencies = [
     "notebook",
     "numpy",
     "pandas",
+    "pandera>=0.35.0",
     "pip",
     "pyarrow>=26.0.0",
     "python-dotenv",
