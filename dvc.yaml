@@ -8,3 +8,13 @@ stages:
     - regression_passenger/schemas.py
     outs:
     - data/interim/departures.parquet
+  build_processed:
+    cmd: python -m regression_passenger.processing
+    deps:
+    - data/interim/departures.parquet
+    - regression_passenger/config.py
+    - regression_passenger/dataset.py
+    - regression_passenger/processing.py
+    - regression_passenger/schemas.py
+    outs:
+    - data/processed/departures.parquet
