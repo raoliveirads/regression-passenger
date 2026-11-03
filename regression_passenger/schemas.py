@@ -118,17 +118,73 @@ INTERIM_SCHEMA = pa.DataFrameSchema(
     name="interim_departures",
 )
 
-# Contract for data/processed/departures.parquet: everything the interim
-# contract guarantees, plus an integer target that is strictly positive.
-# Zero-passenger flights within J/G/B/C are excluded upstream as reporting
-# errors (see processing.drop_zero_target), so a zero here is a pipeline bug.
+# Processed layer: only columns known before departure, renamed to English
+# snake_case so that modeling code does not depend on ANAC's source naming.
+# Everything else in the interim dataset is dropped on purpose:
+# - post-departure facts (actual times, runway, stand, boarding bridge,
+#   terminal, cargo, mail) would leak information that does not exist yet
+#   at prediction time;
+# - the three passenger counts add up to the target itself;
+# - aircraft registration (high cardinality) and the next airport (unstable
+#   on multi-leg flights) were excluded during planning and EDA;
+# - NR_MOVIMENTO_TIPO is constant ("D") once only departures are kept.
+PROCESSED_COLUMN_NAMES = {
+    "ANO": "reference_year",
+    "MES": "reference_month",
+    "NR_AEROPORTO_REFERENCIA": "origin_airport",
+    "NR_AERONAVE_OPERADOR": "airline",
+    "NR_AERONAVE_TIPO": "aircraft_type",
+    "NR_SERVICE_TYPE": "service_type",
+    "NR_NATUREZA": "flight_nature",
+    "NR_VOO_NUMERO": "flight_number",
+}
+
+# Scheduled (not actual) departure, built from DT_PREVISTO + HH_PREVISTO.
+SCHEDULED_DEPARTURE_COLUMN = "scheduled_departure"
+
+CATEGORICAL_COLUMNS = [
+    "origin_airport",
+    "airline",
+    "aircraft_type",
+    "service_type",
+    "flight_nature",
+]
+
+# Same business key as the interim one, under the processed names
+# (the movement type is constant, so it no longer needs to be part of it).
+PROCESSED_KEY_COLUMNS = ["origin_airport", "flight_number", SCHEDULED_DEPARTURE_COLUMN]
+
+
+def _processed_key_is_unique(df: pd.DataFrame) -> bool:
+    """No duplicate business keys among rows where the key is complete."""
+    complete_key = df.dropna(subset=PROCESSED_KEY_COLUMNS)
+    return not complete_key.duplicated(subset=PROCESSED_KEY_COLUMNS).any()
+
+
+# Contract for data/processed/departures.parquet: exact columns, exact types.
+# strict=True also works as a leakage guard: a dropped column that comes back
+# makes the pipeline fail. The three nullable columns below have missing
+# values at the source (scheduled date: ~3,300 rows; flight nature and flight
+# number: 1 row each). They are allowed here on purpose: the missing-values
+# step of Phase 5 decides what to do with them and then tightens these rules.
 PROCESSED_SCHEMA = pa.DataFrameSchema(
     columns={
-        **_columns,
-        TARGET_COLUMN: pa.Column("int64", checks=pa.Check.gt(0)),
+        "reference_year": pa.Column("int64", pa.Check.isin([int(year) for year in DATA_YEARS])),
+        "reference_month": pa.Column("int64", pa.Check.in_range(1, 12)),
+        "origin_airport": pa.Column("category"),
+        "airline": pa.Column("category"),
+        "aircraft_type": pa.Column("category"),
+        "service_type": pa.Column("category", pa.Check.isin(IN_SCOPE_SERVICE_TYPES)),
+        "flight_nature": pa.Column("category", pa.Check.isin(["D", "I"]), nullable=True),
+        "flight_number": pa.Column("string", nullable=True),
+        SCHEDULED_DEPARTURE_COLUMN: pa.Column("datetime64[ns]", nullable=True),
+        TARGET_COLUMN: pa.Column("int64", pa.Check.gt(0)),
     },
     strict=True,
     ordered=True,
-    checks=_BUSINESS_KEY_CHECK,
+    checks=pa.Check(
+        _processed_key_is_unique,
+        error="duplicate business keys among rows with a complete key",
+    ),
     name="processed_departures",
 )
