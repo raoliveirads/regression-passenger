@@ -54,6 +54,9 @@ PASSENGER_COLUMNS = [
     "QT_PAX_CONEXAO_INTERNACIONAL",
 ]
 
+# Regression target: total boarded passengers per departure.
+TARGET_COLUMN = "total_passengers"
+
 GENERAL_AVIATION_OPERATOR = "GERAL"
 
 # Passenger service types in scope, following ANAC Resolution 372/2015:
@@ -99,6 +102,11 @@ _columns.update(
     }
 )
 
+_BUSINESS_KEY_CHECK = pa.Check(
+    _business_key_is_unique,
+    error="duplicate business keys among rows with a complete key",
+)
+
 # Contract for data/interim/departures.parquet. Column types are not
 # enforced yet: the interim dataset keeps every column as text on purpose,
 # and type casting is a later Phase 5 step (which will tighten this schema).
@@ -106,9 +114,21 @@ INTERIM_SCHEMA = pa.DataFrameSchema(
     columns=_columns,
     strict=True,
     ordered=True,
-    checks=pa.Check(
-        _business_key_is_unique,
-        error="duplicate business keys among rows with a complete key",
-    ),
+    checks=_BUSINESS_KEY_CHECK,
     name="interim_departures",
+)
+
+# Contract for data/processed/departures.parquet: everything the interim
+# contract guarantees, plus an integer target that is strictly positive.
+# Zero-passenger flights within J/G/B/C are excluded upstream as reporting
+# errors (see processing.drop_zero_target), so a zero here is a pipeline bug.
+PROCESSED_SCHEMA = pa.DataFrameSchema(
+    columns={
+        **_columns,
+        TARGET_COLUMN: pa.Column("int64", checks=pa.Check.gt(0)),
+    },
+    strict=True,
+    ordered=True,
+    checks=_BUSINESS_KEY_CHECK,
+    name="processed_departures",
 )
