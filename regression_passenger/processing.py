@@ -8,7 +8,13 @@ import typer
 
 from regression_passenger.config import INTERIM_DATA_DIR, PROCESSED_DATA_DIR
 from regression_passenger.dataset import compute_target
-from regression_passenger.schemas import PROCESSED_SCHEMA, TARGET_COLUMN
+from regression_passenger.schemas import (
+    CATEGORICAL_COLUMNS,
+    PROCESSED_COLUMN_NAMES,
+    PROCESSED_SCHEMA,
+    SCHEDULED_DEPARTURE_COLUMN,
+    TARGET_COLUMN,
+)
 
 app = typer.Typer()
 
@@ -37,18 +43,58 @@ def drop_zero_target(df: pd.DataFrame) -> pd.DataFrame:
     return df[df[TARGET_COLUMN] > 0]
 
 
+def select_and_type_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Keep only pre-departure columns, with English names and explicit types.
+
+    Types are cast explicitly instead of inferred, so the output does not
+    change with the pandas version. Date and time are parsed with an exact
+    format: a malformed value raises instead of silently becoming NaT, and
+    only a date that is already missing at the source becomes NaT.
+
+    Must run after add_target: the passenger counts that make up the target
+    are dropped here.
+    """
+    scheduled = pd.to_datetime(
+        df["DT_PREVISTO"] + " " + df["HH_PREVISTO"],
+        format="%Y-%m-%d %H:%M:%S",
+    ).astype("datetime64[ns]")
+
+    selected = df[list(PROCESSED_COLUMN_NAMES)].rename(columns=PROCESSED_COLUMN_NAMES)
+    typed = selected.astype(
+        {
+            "reference_year": "int64",
+            "reference_month": "int64",
+            "flight_number": "string",
+            **{column: "category" for column in CATEGORICAL_COLUMNS},
+        }
+    )
+    return typed.assign(
+        **{
+            SCHEDULED_DEPARTURE_COLUMN: scheduled,
+            TARGET_COLUMN: df[TARGET_COLUMN],
+        }
+    )
+
+
 @app.command()
 def main(
     input_path: Path = INTERIM_DATA_DIR / "departures.parquet",
     output_path: Path = PROCESSED_DATA_DIR / "departures.parquet",
 ) -> None:
-    """Build the processed dataset: add the target and drop zero-passenger flights."""
+    """Build the processed dataset: target, zero exclusion, column selection and types."""
     interim = pd.read_parquet(input_path)
     with_target = add_target(interim)
-    processed = drop_zero_target(with_target)
+    non_zero = drop_zero_target(with_target)
 
-    dropped = len(with_target) - len(processed)
+    dropped = len(with_target) - len(non_zero)
     logger.info(f"Dropped {dropped:,} zero-passenger flights ({dropped / len(with_target):.3%})")
+
+    processed = select_and_type_columns(non_zero)
+    logger.info(
+        f"Kept {processed.shape[1]} of {non_zero.shape[1]} columns; "
+        f"{processed[SCHEDULED_DEPARTURE_COLUMN].isna().sum():,} rows "
+        "without a scheduled date"
+    )
 
     # Fail fast: refuse to write a dataset that breaks its contract.
     PROCESSED_SCHEMA.validate(processed, lazy=True)
