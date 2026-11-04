@@ -76,12 +76,32 @@ def select_and_type_columns(df: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def drop_incomplete_rows(df: pd.DataFrame) -> pd.DataFrame:
+    """Drop rows with any missing value.
+
+    Missing values left at this point (Phase 5, step 6):
+    - scheduled date, 2,994 rows (0.19%): all of them operator ACN at SBJR
+      (80% of that airport's flights), averaging 5.9 passengers against
+      138.3 elsewhere. Not missing at random: a distinct small-aircraft
+      operation with no scheduled time in the source. The problem is defined
+      for flights with a scheduled departure; at prediction time these
+      flights would have none either. Recovering the date from the actual
+      block-off date would reopen a post-departure column excluded as
+      leakage and train on rows the model could never be served.
+    - flight nature, 1 row: excluded rather than inferred for a single flight.
+
+    Known limitation: the ACN/SBJR segment is almost absent from training,
+    so predictions for it are not reliable.
+    """
+    return df.dropna()
+
+
 @app.command()
 def main(
     input_path: Path = INTERIM_DATA_DIR / "departures.parquet",
     output_path: Path = PROCESSED_DATA_DIR / "departures.parquet",
 ) -> None:
-    """Build the processed dataset: target, zero exclusion, column selection and types."""
+    """Build the processed dataset: target, exclusions, column selection and types."""
     interim = pd.read_parquet(input_path)
     with_target = add_target(interim)
     non_zero = drop_zero_target(with_target)
@@ -89,12 +109,16 @@ def main(
     dropped = len(with_target) - len(non_zero)
     logger.info(f"Dropped {dropped:,} zero-passenger flights ({dropped / len(with_target):.3%})")
 
-    processed = select_and_type_columns(non_zero)
+    typed = select_and_type_columns(non_zero)
+    missing = typed.isna().sum()
     logger.info(
-        f"Kept {processed.shape[1]} of {non_zero.shape[1]} columns; "
-        f"{processed[SCHEDULED_DEPARTURE_COLUMN].isna().sum():,} rows "
-        "without a scheduled date"
+        f"Kept {typed.shape[1]} of {non_zero.shape[1]} columns; "
+        f"missing values per column: {missing[missing > 0].to_dict()}"
     )
+
+    processed = drop_incomplete_rows(typed)
+    dropped = len(typed) - len(processed)
+    logger.info(f"Dropped {dropped:,} rows with missing values ({dropped / len(typed):.3%})")
 
     # Fail fast: refuse to write a dataset that breaks its contract.
     PROCESSED_SCHEMA.validate(processed, lazy=True)
