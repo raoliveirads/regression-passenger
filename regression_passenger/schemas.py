@@ -163,10 +163,8 @@ def _processed_key_is_unique(df: pd.DataFrame) -> bool:
 
 # Contract for data/processed/departures.parquet: exact columns, exact types.
 # strict=True also works as a leakage guard: a dropped column that comes back
-# makes the pipeline fail. The three nullable columns below have missing
-# values at the source (scheduled date: ~3,300 rows; flight nature and flight
-# number: 1 row each). They are allowed here on purpose: the missing-values
-# step of Phase 5 decides what to do with them and then tightens these rules.
+# makes the pipeline fail. No missing values are allowed: rows with missing
+# values at the source are dropped upstream (processing.drop_incomplete_rows).
 PROCESSED_SCHEMA = pa.DataFrameSchema(
     columns={
         "reference_year": pa.Column("int64", pa.Check.isin([int(year) for year in DATA_YEARS])),
@@ -175,9 +173,9 @@ PROCESSED_SCHEMA = pa.DataFrameSchema(
         "airline": pa.Column("category"),
         "aircraft_type": pa.Column("category"),
         "service_type": pa.Column("category", pa.Check.isin(IN_SCOPE_SERVICE_TYPES)),
-        "flight_nature": pa.Column("category", pa.Check.isin(["D", "I"]), nullable=True),
-        "flight_number": pa.Column("string", nullable=True),
-        SCHEDULED_DEPARTURE_COLUMN: pa.Column("datetime64[ns]", nullable=True),
+        "flight_nature": pa.Column("category", pa.Check.isin(["D", "I"])),
+        "flight_number": pa.Column("string"),
+        SCHEDULED_DEPARTURE_COLUMN: pa.Column("datetime64[ns]"),
         TARGET_COLUMN: pa.Column("int64", pa.Check.gt(0)),
     },
     strict=True,
