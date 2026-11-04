@@ -12,9 +12,46 @@ Airport operators and airlines need passenger demand forecasts per flight to siz
 
 Full business context, stakeholders, metrics, and risk analysis are documented separately (project planning docs, not part of this repo yet — see Status below).
 
-## Data source
+## Data pipeline
 
-[ANAC — Dados de Movimentação Aeroportuária](https://www.gov.br/anac/) (derived from RIMA, Resolução ANAC nº 464/2018). Monthly CSV files, not included in this repository due to size — see `data/README.md` (to be added) for how to obtain and place them locally.
+**Source**: [ANAC — Airport Movement Data (RIMA)](https://www.gov.br/anac/pt-br/acesso-a-informacao/dados-abertos/areas-de-atuacao/operador-aeroportuario/dados-de-movimentacao-aeroportuaria), January 2024 to December 2025 (24 monthly CSV files). One row of the final dataset is one departing flight.
+
+The pipeline has three data layers, built by two [DVC](https://dvc.org) stages declared in `dvc.yaml`. Each stage validates its output against a [pandera](https://pandera.readthedocs.io) contract (`regression_passenger/schemas.py`) before writing it, so a dataset that breaks its contract is never saved.
+
+| Layer | File | Built by | Rows | What happens |
+|---|---|---|---|---|
+| raw | `data/raw/*.csv` | `dvc add` | 4,627,520 | Original files, versioned with DVC (ANAC may revise published files) |
+| interim | `data/interim/departures.parquet` | `build_interim` | 1,570,473 | Scope: commercial aviation, departures only, passenger service types J/G/B/C, deduplicated by business key |
+| processed | `data/processed/departures.parquet` | `build_processed` | 1,555,532 | Target added; zero-passenger flights and rows with missing values excluded; only pre-departure columns, with explicit types |
+
+### Key data decisions
+
+- **Target**: total boarded passengers per departure (local + domestic connection + international connection).
+- **Zero-passenger flights excluded (11,946; 0.76%)**: within passenger service types, zero passengers is a reporting failure, not demand (e.g. a 17-day window in Sep/2024 for one airline). The target is never imputed.
+- **Rows with missing values excluded (2,995; 0.19%)**: almost all are a single small-aircraft operation at one airport that reports no scheduled time. Those flights fall outside the problem definition (flights with a scheduled departure). Known limitation: this segment is almost absent from training.
+- **Leakage guard**: only columns known before departure are kept (10 of 27). Actual times, runway, stand, cargo and the passenger counts that sum to the target are dropped, and the processed contract (`strict=True`) rejects them if they come back.
+- **Encoding of categorical features** is left to the model pipeline, fitted on training data only.
+
+### Reproducing the data
+
+```bash
+uv sync                # create the environment from uv.lock
+uv run dvc pull        # fetch data from the DVC remote (see note below)
+uv run dvc repro       # rebuild only the stages whose inputs changed
+```
+
+> **Note**: the DVC remote is currently local to the author's machine. To rebuild from scratch elsewhere, download the 24 monthly files (2024-2025) from ANAC into `data/raw/` and run `uv run dvc repro`.
+
+### Notebook setup (once per clone)
+
+Notebooks are committed without volatile editor metadata (kernel, Python version, execution counts), but with their outputs. This is done by an [nbstripout](https://github.com/kynan/nbstripout) git filter. The filter's definition is not versioned (git never runs commands from a cloned repository), so enable it once after cloning:
+
+```bash
+uv run nbstripout --install --attributes .gitattributes
+git config filter.nbstripout.extrakeys "metadata.kernelspec metadata.language_info metadata.vscode"
+git config filter.nbstripout.clean "$(git config --get filter.nbstripout.clean) --keep-output"
+git config diff.ipynb.textconv "$(git config --get diff.ipynb.textconv) --keep-output"
+```
 
 ## Project Organization
 
