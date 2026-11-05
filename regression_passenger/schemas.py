@@ -186,3 +186,68 @@ PROCESSED_SCHEMA = pa.DataFrameSchema(
     ),
     name="processed_departures",
 )
+
+# Aircraft types are reported by each airport operator, and some airports
+# record IATA codes or local suffixes instead of ICAO designators. Codes are
+# mapped by aircraft identity (domain knowledge), never by target similarity.
+# Valid but series-ambiguous family codes (e.g. "A330") are kept as they are.
+UNKNOWN_AIRCRAFT_TYPE = "UNKNOWN"
+
+AIRCRAFT_TYPE_ALIASES = {
+    # IATA codes, airport suffixes and spelling variants with a certain identity
+    "320": "A320",
+    "32N": "A20N",
+    "A32N": "A20N",
+    "A320-251N": "A20N",
+    "32Q": "A21N",
+    "A350": "A359",
+    "735": "B735",
+    "738W": "B738",
+    "B73H": "B738",
+    "B738S": "B738",
+    "B757": "B752",
+    "B777-2": "B772",
+    "E190LR": "E190",
+    "AT7": "AT72",
+    "ATR": "AT72",
+    "A208": "C208",
+    # Unknown, non-existent, or ambiguous between different aircraft models
+    "XXXX": UNKNOWN_AIRCRAFT_TYPE,
+    "A325": UNKNOWN_AIRCRAFT_TYPE,
+    "32I": UNKNOWN_AIRCRAFT_TYPE,
+    "32L": UNKNOWN_AIRCRAFT_TYPE,
+    "A32D": UNKNOWN_AIRCRAFT_TYPE,
+    "B738M": UNKNOWN_AIRCRAFT_TYPE,
+    "B73M": UNKNOWN_AIRCRAFT_TYPE,
+    "E-120": UNKNOWN_AIRCRAFT_TYPE,
+    # Light aircraft, helicopters and business jets reported with airliner
+    # loads (e.g. a 3-seat R44 with 168 passengers flown by GLO): the flight
+    # is real, the aircraft code is wrong.
+    "PA34": UNKNOWN_AIRCRAFT_TYPE,
+    "A109": UNKNOWN_AIRCRAFT_TYPE,
+    "SR22": UNKNOWN_AIRCRAFT_TYPE,
+    "BE58": UNKNOWN_AIRCRAFT_TYPE,
+    "BE9L": UNKNOWN_AIRCRAFT_TYPE,
+    "EC30": UNKNOWN_AIRCRAFT_TYPE,
+    "E121": UNKNOWN_AIRCRAFT_TYPE,
+    "R66": UNKNOWN_AIRCRAFT_TYPE,
+    "PC12": UNKNOWN_AIRCRAFT_TYPE,
+    "R44": UNKNOWN_AIRCRAFT_TYPE,
+    "RV10": UNKNOWN_AIRCRAFT_TYPE,
+    "AT5T": UNKNOWN_AIRCRAFT_TYPE,
+    "P28R": UNKNOWN_AIRCRAFT_TYPE,
+    "C210": UNKNOWN_AIRCRAFT_TYPE,
+    "BE40": UNKNOWN_AIRCRAFT_TYPE,
+    "CL30": UNKNOWN_AIRCRAFT_TYPE,
+    "C72R": UNKNOWN_AIRCRAFT_TYPE,
+    "C650": UNKNOWN_AIRCRAFT_TYPE,
+    "C510": UNKNOWN_AIRCRAFT_TYPE,
+    "E55P": UNKNOWN_AIRCRAFT_TYPE,
+}
+
+# Contract for data/processed/features.parquet: the processed contract, plus
+# no aircraft code that should have been normalized.
+FEATURES_SCHEMA = PROCESSED_SCHEMA.update_column(
+    "aircraft_type",
+    checks=pa.Check.notin(list(AIRCRAFT_TYPE_ALIASES)),
+).set_name("features_departures")
