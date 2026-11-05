@@ -18,8 +18,8 @@ stages:
       size: 9835
     - path: regression_passenger/schemas.py
       hash: md5
-      md5: 5ec3e83c45c652980cd78109a65d425d
-      size: 6706
+      md5: 89b1a51bf146eb5226dd78dcf82c0ebc
+      size: 9022
     outs:
     - path: data/interim/departures.parquet
       hash: md5
@@ -46,10 +46,34 @@ stages:
       size: 4899
     - path: regression_passenger/schemas.py
       hash: md5
-      md5: 5ec3e83c45c652980cd78109a65d425d
-      size: 6706
+      md5: 89b1a51bf146eb5226dd78dcf82c0ebc
+      size: 9022
     outs:
     - path: data/processed/departures.parquet
       hash: md5
       md5: affc4e27068c252fb5d88d23471be650
       size: 10983508
+  build_features:
+    cmd: python -m regression_passenger.features
+    deps:
+    - path: data/processed/departures.parquet
+      hash: md5
+      md5: affc4e27068c252fb5d88d23471be650
+      size: 10983508
+    - path: regression_passenger/config.py
+      hash: md5
+      md5: a31a5b75d6d1523cc4cd2a394824fb37
+      size: 819
+    - path: regression_passenger/features.py
+      hash: md5
+      md5: 5182167a28d0fa090fe133fd0a6af168
+      size: 2305
+    - path: regression_passenger/schemas.py
+      hash: md5
+      md5: 89b1a51bf146eb5226dd78dcf82c0ebc
+      size: 9022
+    outs:
+    - path: data/processed/features.parquet
+      hash: md5
+      md5: fd56489088590f2f7c918379e13e2613
+      size: 10840625

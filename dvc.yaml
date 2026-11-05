@@ -18,3 +18,12 @@ stages:
     - regression_passenger/schemas.py
     outs:
     - data/processed/departures.parquet
+  build_features:
+    cmd: python -m regression_passenger.features
+    deps:
+    - data/processed/departures.parquet
+    - regression_passenger/config.py
+    - regression_passenger/features.py
+    - regression_passenger/schemas.py
+    outs:
+    - data/processed/features.parquet
