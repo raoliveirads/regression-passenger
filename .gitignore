@@ -3,6 +3,7 @@
 /data/**
 !/data/**/
 !/data/**/*.dvc
+!/data/external/*.csv
 
 # Mac OS-specific storage files
 .DS_Store

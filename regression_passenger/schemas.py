@@ -251,3 +251,34 @@ FEATURES_SCHEMA = PROCESSED_SCHEMA.update_column(
     "aircraft_type",
     checks=pa.Check.notin(list(AIRCRAFT_TYPE_ALIASES)),
 ).set_name("features_departures")
+
+# Reference table data/external/aircraft_capacity.csv (hand-curated, kept in
+# Git so every value change is reviewable). max_seats is the maximum certified
+# seating of each type; ceiling_seats is the upper bound used for the
+# plausibility check and differs only when a code is known to be reported for
+# a larger sibling (E190 also used for the E195).
+CAPACITY_SCHEMA = pa.DataFrameSchema(
+    columns={
+        "aircraft_type": pa.Column(
+            str,
+            pa.Check.notin([*AIRCRAFT_TYPE_ALIASES, UNKNOWN_AIRCRAFT_TYPE]),
+            unique=True,
+        ),
+        "max_seats": pa.Column("int64", pa.Check.gt(0)),
+        "ceiling_seats": pa.Column("int64", pa.Check.gt(0)),
+        "model": pa.Column(str),
+    },
+    checks=pa.Check(
+        lambda df: df["ceiling_seats"] >= df["max_seats"],
+        error="ceiling_seats must be at least max_seats",
+    ),
+    strict=True,
+    ordered=True,
+    name="aircraft_capacity",
+)
+
+# Lap infants fly without a seat and may be counted as passengers. Ceilings
+# are already maximum certified seating, well above airline configurations,
+# so 10% above them covers infants on a full flight; anything beyond is a
+# reporting error.
+PLAUSIBILITY_TOLERANCE = 0.10
