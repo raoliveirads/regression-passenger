@@ -11,10 +11,13 @@ from loguru import logger
 import pandas as pd
 import typer
 
-from regression_passenger.config import PROCESSED_DATA_DIR
+from regression_passenger.config import EXTERNAL_DATA_DIR, PROCESSED_DATA_DIR
 from regression_passenger.schemas import (
     AIRCRAFT_TYPE_ALIASES,
+    CAPACITY_SCHEMA,
     FEATURES_SCHEMA,
+    PLAUSIBILITY_TOLERANCE,
+    TARGET_COLUMN,
     UNKNOWN_AIRCRAFT_TYPE,
 )
 
@@ -34,25 +37,61 @@ def normalize_aircraft_type(aircraft_type: pd.Series) -> pd.Series:
     return cleaned.replace(AIRCRAFT_TYPE_ALIASES).astype("category")
 
 
+def load_capacity(path: Path) -> pd.DataFrame:
+    """Read the aircraft capacity reference table and validate its contract."""
+    return CAPACITY_SCHEMA.validate(pd.read_csv(path), lazy=True)
+
+
+def drop_implausible_passengers(
+    df: pd.DataFrame,
+    capacity: pd.DataFrame,
+    tolerance: float = PLAUSIBILITY_TOLERANCE,
+) -> pd.DataFrame:
+    """Drop flights reporting more passengers than the aircraft can carry.
+
+    A physical rule from an external reference, not statistical outlier
+    removal: a full but possible flight stays, whatever its distance from the
+    mean. Rows are excluded rather than capped, since capping would impute the
+    target. Must run after normalize_aircraft_type, because the capacity
+    lookup is keyed by canonical aircraft codes. Aircraft without a known
+    capacity (UNKNOWN) are not checked and are kept.
+    """
+    ceiling = (
+        df["aircraft_type"].astype(str).map(capacity.set_index("aircraft_type")["ceiling_seats"])
+    )
+    implausible = df[TARGET_COLUMN] > ceiling * (1 + tolerance)
+    return df[~implausible]
+
+
 @app.command()
 def main(
     input_path: Path = PROCESSED_DATA_DIR / "departures.parquet",
+    capacity_path: Path = EXTERNAL_DATA_DIR / "aircraft_capacity.csv",
     output_path: Path = PROCESSED_DATA_DIR / "features.parquet",
 ) -> None:
     """Build the features dataset from the processed one."""
     departures = pd.read_parquet(input_path)
-    features = departures.assign(
+    normalized = departures.assign(
         aircraft_type=normalize_aircraft_type(departures["aircraft_type"])
     )
 
     recoded = (
-        departures["aircraft_type"].astype("string") != features["aircraft_type"].astype("string")
+        departures["aircraft_type"].astype("string")
+        != normalized["aircraft_type"].astype("string")
     ).sum()
-    unknown = (features["aircraft_type"] == UNKNOWN_AIRCRAFT_TYPE).sum()
+    unknown = (normalized["aircraft_type"] == UNKNOWN_AIRCRAFT_TYPE).sum()
     logger.info(
         f"aircraft_type: {departures['aircraft_type'].nunique()} -> "
-        f"{features['aircraft_type'].nunique()} categories; "
+        f"{normalized['aircraft_type'].nunique()} categories; "
         f"{recoded:,} flights recoded, {unknown:,} as {UNKNOWN_AIRCRAFT_TYPE}"
+    )
+
+    capacity = load_capacity(capacity_path)
+    features = drop_implausible_passengers(normalized, capacity)
+    dropped = len(normalized) - len(features)
+    logger.info(
+        f"Dropped {dropped:,} flights above aircraft capacity "
+        f"+{PLAUSIBILITY_TOLERANCE:.0%} ({dropped / len(normalized):.3%})"
     )
 
     # Fail fast: refuse to write a dataset that breaks its contract.

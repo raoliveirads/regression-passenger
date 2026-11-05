@@ -21,6 +21,7 @@ stages:
   build_features:
     cmd: python -m regression_passenger.features
     deps:
+    - data/external/aircraft_capacity.csv
     - data/processed/departures.parquet
     - regression_passenger/config.py
     - regression_passenger/features.py
