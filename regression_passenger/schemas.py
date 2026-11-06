@@ -246,11 +246,25 @@ AIRCRAFT_TYPE_ALIASES = {
 }
 
 # Contract for data/processed/features.parquet: the processed contract, plus
-# no aircraft code that should have been normalized.
-FEATURES_SCHEMA = PROCESSED_SCHEMA.update_column(
-    "aircraft_type",
-    checks=pa.Check.notin(list(AIRCRAFT_TYPE_ALIASES)),
-).set_name("features_departures")
+# no aircraft code that should have been normalized, plus calendar features.
+FEATURES_SCHEMA = (
+    PROCESSED_SCHEMA.update_column(
+        "aircraft_type",
+        checks=pa.Check.notin(list(AIRCRAFT_TYPE_ALIASES)),
+    )
+    .add_columns(
+        {
+            # Calendar features from the scheduled (not actual) departure.
+            "departure_hour": pa.Column("int64", pa.Check.in_range(0, 23)),
+            "departure_day_of_week": pa.Column("int64", pa.Check.in_range(0, 6)),
+            "departure_month": pa.Column("int64", pa.Check.in_range(1, 12)),
+            # Can be slightly negative: a flight scheduled late on 2023-12-31
+            # that departs after midnight is reported in January 2024.
+            "days_since_start": pa.Column("int64"),
+        }
+    )
+    .set_name("features_departures")
+)
 
 # Reference table data/external/aircraft_capacity.csv (hand-curated, kept in
 # Git so every value change is reviewable). max_seats is the maximum certified
