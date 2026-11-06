@@ -17,11 +17,16 @@ from regression_passenger.schemas import (
     CAPACITY_SCHEMA,
     FEATURES_SCHEMA,
     PLAUSIBILITY_TOLERANCE,
+    SCHEDULED_DEPARTURE_COLUMN,
     TARGET_COLUMN,
     UNKNOWN_AIRCRAFT_TYPE,
 )
 
 app = typer.Typer()
+
+# Fixed origin for the trend feature: a constant, not the data minimum, so a
+# flight gets the same value whatever date range is loaded (train or serving).
+TREND_ORIGIN = pd.Timestamp("2024-01-01")
 
 
 def normalize_aircraft_type(aircraft_type: pd.Series) -> pd.Series:
@@ -63,6 +68,23 @@ def drop_implausible_passengers(
     return df[~implausible]
 
 
+def add_calendar_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Add hour, day of week, month and a linear trend from the scheduled departure.
+
+    Uses the scheduled (not actual) time, which exists before the flight.
+    Times are local, as reported by each airport (checked in Phase 6, step 3).
+    Day of week follows pandas: 0 = Monday, 6 = Sunday. Values are kept as
+    integers; cyclic encodings are a modeling choice (Phase 7).
+    """
+    scheduled = df[SCHEDULED_DEPARTURE_COLUMN]
+    return df.assign(
+        departure_hour=scheduled.dt.hour.astype("int64"),
+        departure_day_of_week=scheduled.dt.dayofweek.astype("int64"),
+        departure_month=scheduled.dt.month.astype("int64"),
+        days_since_start=(scheduled - TREND_ORIGIN).dt.days.astype("int64"),
+    )
+
+
 @app.command()
 def main(
     input_path: Path = PROCESSED_DATA_DIR / "departures.parquet",
@@ -87,11 +109,17 @@ def main(
     )
 
     capacity = load_capacity(capacity_path)
-    features = drop_implausible_passengers(normalized, capacity)
-    dropped = len(normalized) - len(features)
+    plausible = drop_implausible_passengers(normalized, capacity)
+    dropped = len(normalized) - len(plausible)
     logger.info(
         f"Dropped {dropped:,} flights above aircraft capacity "
         f"+{PLAUSIBILITY_TOLERANCE:.0%} ({dropped / len(normalized):.3%})"
+    )
+    features = add_calendar_features(plausible)
+    logger.info(
+        f"Added calendar features: {features['scheduled_departure'].min():%Y-%m-%d} "
+        f"to {features['scheduled_departure'].max():%Y-%m-%d}, "
+        f"days_since_start up to {features['days_since_start'].max()}"
     )
 
     # Fail fast: refuse to write a dataset that breaks its contract.
