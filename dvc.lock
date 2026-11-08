@@ -81,3 +81,28 @@ stages:
       hash: md5
       md5: 36dd0c03d642dcd64eaa48ac87776f72
       size: 13218527
+  build_splits:
+    cmd: python -m regression_passenger.splits
+    deps:
+    - path: data/processed/features.parquet
+      hash: md5
+      md5: 36dd0c03d642dcd64eaa48ac87776f72
+      size: 13218527
+    - path: regression_passenger/config.py
+      hash: md5
+      md5: a31a5b75d6d1523cc4cd2a394824fb37
+      size: 819
+    - path: regression_passenger/schemas.py
+      hash: md5
+      md5: 64b7f3038a4358e9fc4f48f260a81222
+      size: 10846
+    - path: regression_passenger/splits.py
+      hash: md5
+      md5: 71049a26e9a566edb21133f01b93a492
+      size: 2337
+    outs:
+    - path: data/processed/splits
+      hash: md5
+      md5: 07006b924e9ba8c0dde60f86f03d7f39.dir
+      size: 13145410
+      nfiles: 3

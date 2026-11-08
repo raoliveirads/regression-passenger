@@ -28,3 +28,12 @@ stages:
     - regression_passenger/schemas.py
     outs:
     - data/processed/features.parquet
+  build_splits:
+    cmd: python -m regression_passenger.splits
+    deps:
+    - data/processed/features.parquet
+    - regression_passenger/config.py
+    - regression_passenger/schemas.py
+    - regression_passenger/splits.py
+    outs:
+    - data/processed/splits
