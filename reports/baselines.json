@@ -1,26 +1,30 @@
 {
-  "global_mean": {
+  "global": {
+    "statistic": "median",
     "smoothing": 0,
-    "train_mae": 39.36,
-    "valid_mae": 37.29,
-    "valid_rmse": 50.03
+    "train_mae": 39.33,
+    "valid_mae": 36.94,
+    "valid_rmse": 49.73
   },
   "aircraft_type": {
+    "statistic": "median",
     "smoothing": 0,
-    "train_mae": 22.98,
-    "valid_mae": 21.63,
-    "valid_rmse": 28.36
+    "train_mae": 22.03,
+    "valid_mae": 19.55,
+    "valid_rmse": 28.46
   },
   "route": {
+    "statistic": "median",
     "smoothing": 0,
-    "train_mae": 28.69,
-    "valid_mae": 27.82,
-    "valid_rmse": 36.75
+    "train_mae": 28.29,
+    "valid_mae": 27.13,
+    "valid_rmse": 36.94
   },
   "route_aircraft_type": {
+    "statistic": "median",
     "smoothing": 0,
-    "train_mae": 21.36,
-    "valid_mae": 20.04,
-    "valid_rmse": 25.52
+    "train_mae": 20.47,
+    "valid_mae": 18.26,
+    "valid_rmse": 25.43
   }
 }

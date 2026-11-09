@@ -120,8 +120,8 @@ stages:
       size: 819
     - path: regression_passenger/modeling/baselines.py
       hash: md5
-      md5: 9acc5b3c4c5b0b27a6d94fb386350b1b
-      size: 5734
+      md5: 19e2a09f64abb54d356e602dced92a29
+      size: 6302
     - path: regression_passenger/schemas.py
       hash: md5
       md5: 64b7f3038a4358e9fc4f48f260a81222
@@ -129,5 +129,42 @@ stages:
     outs:
     - path: reports/baselines.json
       hash: md5
-      md5: 091e5b1bc8d9a3a400bad585c37c8646
-      size: 471
+      md5: 4d02f89cb62a66ff6c933b96937da573
+      size: 574
+  evaluate_feature_relevance:
+    cmd: python -m regression_passenger.modeling.feature_relevance
+    deps:
+    - path: data/processed/splits
+      hash: md5
+      md5: 07006b924e9ba8c0dde60f86f03d7f39.dir
+      size: 13145410
+      nfiles: 3
+    - path: regression_passenger/config.py
+      hash: md5
+      md5: a31a5b75d6d1523cc4cd2a394824fb37
+      size: 819
+    - path: regression_passenger/modeling/baselines.py
+      hash: md5
+      md5: 19e2a09f64abb54d356e602dced92a29
+      size: 6302
+    - path: regression_passenger/modeling/feature_relevance.py
+      hash: md5
+      md5: d744f1e05ecc0d8b4357e286ff40235e
+      size: 5358
+    - path: regression_passenger/schemas.py
+      hash: md5
+      md5: 64b7f3038a4358e9fc4f48f260a81222
+      size: 10846
+    - path: reports/baselines.json
+      hash: md5
+      md5: 4d02f89cb62a66ff6c933b96937da573
+      size: 574
+    outs:
+    - path: reports/feature_relevance.json
+      hash: md5
+      md5: 5f89bd8161ccbaf53c05c51dc86730dd
+      size: 1090
+    - path: reports/hour_composition.csv
+      hash: md5
+      md5: b544c13373b3745fc25ed8a509495c7e
+      size: 531

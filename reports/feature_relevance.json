@@ -1,0 +1,49 @@
+{
+  "baseline": {
+    "name": "route_aircraft_type",
+    "statistic": "median",
+    "smoothing": 0,
+    "train_mae": 20.47,
+    "valid_mae": 18.26,
+    "valid_rmse": 25.43
+  },
+  "baseline_valid_mae": 18.26,
+  "control_valid_mae": 18.26,
+  "valid_mean_residual": -3.13,
+  "gains": {
+    "departure_hour": {
+      "valid_mae": 18.2,
+      "gain_over_baseline": 0.06,
+      "gain_over_control": 0.06
+    },
+    "departure_day_of_week": {
+      "valid_mae": 18.19,
+      "gain_over_baseline": 0.07,
+      "gain_over_control": 0.07
+    },
+    "departure_month": {
+      "valid_mae": 18.18,
+      "gain_over_baseline": 0.07,
+      "gain_over_control": 0.07
+    },
+    "flight_nature": {
+      "valid_mae": 18.26,
+      "gain_over_baseline": 0.0,
+      "gain_over_control": 0.0
+    },
+    "service_type": {
+      "valid_mae": 18.25,
+      "gain_over_baseline": 0.0,
+      "gain_over_control": 0.0
+    }
+  },
+  "train_mean_residual_by_quarter": {
+    "2023Q4": -4.0,
+    "2024Q1": -9.35,
+    "2024Q2": -9.98,
+    "2024Q3": -5.71,
+    "2024Q4": -3.9,
+    "2025Q1": -8.16,
+    "2025Q2": -7.15
+  }
+}

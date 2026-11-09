@@ -47,3 +47,18 @@ stages:
     metrics:
     - reports/baselines.json:
         cache: false
+  evaluate_feature_relevance:
+    cmd: python -m regression_passenger.modeling.feature_relevance
+    deps:
+    - data/processed/splits
+    - regression_passenger/config.py
+    - regression_passenger/modeling/baselines.py
+    - regression_passenger/modeling/feature_relevance.py
+    - regression_passenger/schemas.py
+    - reports/baselines.json
+    outs:
+    - reports/hour_composition.csv:
+        cache: false
+    metrics:
+    - reports/feature_relevance.json:
+        cache: false
