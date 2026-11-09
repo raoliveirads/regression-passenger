@@ -37,3 +37,13 @@ stages:
     - regression_passenger/splits.py
     outs:
     - data/processed/splits
+  evaluate_baselines:
+    cmd: python -m regression_passenger.modeling.baselines
+    deps:
+    - data/processed/splits
+    - regression_passenger/config.py
+    - regression_passenger/modeling/baselines.py
+    - regression_passenger/schemas.py
+    metrics:
+    - reports/baselines.json:
+        cache: false
