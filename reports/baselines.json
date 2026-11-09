@@ -1,0 +1,26 @@
+{
+  "global_mean": {
+    "smoothing": 0,
+    "train_mae": 39.36,
+    "valid_mae": 37.29,
+    "valid_rmse": 50.03
+  },
+  "aircraft_type": {
+    "smoothing": 0,
+    "train_mae": 22.98,
+    "valid_mae": 21.63,
+    "valid_rmse": 28.36
+  },
+  "route": {
+    "smoothing": 0,
+    "train_mae": 28.69,
+    "valid_mae": 27.82,
+    "valid_rmse": 36.75
+  },
+  "route_aircraft_type": {
+    "smoothing": 0,
+    "train_mae": 21.36,
+    "valid_mae": 20.04,
+    "valid_rmse": 25.52
+  }
+}
