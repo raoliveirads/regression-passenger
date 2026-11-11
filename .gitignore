@@ -195,3 +195,7 @@ mlruns/
 *.joblib
 .venv/
 .uv-cache/
+
+# MLflow local tracking store and artifacts (experiments live outside Git)
+mlflow.db
+mlruns/
