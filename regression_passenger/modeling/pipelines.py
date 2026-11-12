@@ -7,11 +7,19 @@ that happened to train them.
 
 from collections.abc import Callable
 
+import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import Ridge
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
+from sklearn.preprocessing import (
+    FunctionTransformer,
+    OneHotEncoder,
+    OrdinalEncoder,
+    StandardScaler,
+    TargetEncoder,
+)
 
 CATEGORICAL = ["origin_airport", "airline", "aircraft_type", "flight_nature", "service_type"]
 CALENDAR = ["departure_hour", "departure_day_of_week", "departure_month"]
@@ -19,6 +27,7 @@ TREND = ["days_since_start"]
 INPUT_COLUMNS = [*CATEGORICAL, *CALENDAR, *TREND]
 # Interactions the baselines showed to matter, built inside the pipeline.
 DERIVED_CATEGORICAL = ["route", "route_aircraft_type"]
+RANDOM_STATE = 42
 
 
 def add_route_columns(X: pd.DataFrame) -> pd.DataFrame:
@@ -27,9 +36,17 @@ def add_route_columns(X: pd.DataFrame) -> pd.DataFrame:
     return X.assign(route=route, route_aircraft_type=route + "|" + X["aircraft_type"].astype(str))
 
 
-# Custom functions inside saved pipelines. MLflow's default (skops) format
-# refuses to load unknown code unless it is explicitly trusted.
-TRUSTED_TYPES = [f"{__name__}.add_route_columns"]
+# Types inside saved pipelines that MLflow's default (skops) format does not
+# trust by default: our own function, plus scikit-learn internals of the tree
+# models (fitted tree structures and a validation helper used by gradient
+# boosting). Listed explicitly after review, never "trust everything".
+TRUSTED_TYPES = [
+    f"{__name__}.add_route_columns",
+    "sklearn.tree._tree.Tree",
+    "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor",
+    "sklearn.utils.validation.check_array",
+    "functools.partial",
+]
 
 
 def build_ridge(alpha: float = 10.0, min_frequency: int = 20) -> Pipeline:
@@ -60,7 +77,97 @@ def build_ridge(alpha: float = 10.0, min_frequency: int = 20) -> Pipeline:
     )
 
 
+def tree_encoder() -> ColumnTransformer:
+    """Encoding shared by the tree models.
+
+    Low-cardinality categories become integer codes (unseen values become
+    missing, which the trees handle). Route and route + aircraft type have
+    hundreds to thousands of values, so each one is replaced by the mean
+    passengers of that category (target encoding). TargetEncoder fits with
+    internal cross-fitting: each training row is encoded by a model that did
+    not see that row, so the encoding does not leak its own target. Calendar
+    and trend are passed as numbers: trees split on thresholds.
+    """
+    return ColumnTransformer(
+        [
+            (
+                "codes",
+                OrdinalEncoder(
+                    handle_unknown="use_encoded_value",
+                    unknown_value=np.nan,
+                    encoded_missing_value=np.nan,
+                ),
+                CATEGORICAL,
+            ),
+            (
+                "target",
+                TargetEncoder(target_type="continuous", random_state=RANDOM_STATE),
+                DERIVED_CATEGORICAL,
+            ),
+            ("numbers", "passthrough", [*CALENDAR, *TREND]),
+        ],
+        verbose_feature_names_out=False,
+    ).set_output(transform="pandas")
+
+
+def build_random_forest(min_samples_leaf: int = 50, n_estimators: int = 100) -> Pipeline:
+    """Random forest: many deep trees on bootstrap samples, averaged.
+
+    Uses squared error (the absolute-error criterion is far too slow at this
+    data size), so like Ridge it targets the mean. Each tree sees 20% of the
+    training rows, which keeps training time and model size manageable.
+    """
+    return Pipeline(
+        [
+            ("route", FunctionTransformer(add_route_columns)),
+            ("encode", tree_encoder()),
+            (
+                "model",
+                RandomForestRegressor(
+                    n_estimators=n_estimators,
+                    min_samples_leaf=min_samples_leaf,
+                    max_samples=0.2,
+                    n_jobs=-1,
+                    random_state=RANDOM_STATE,
+                ),
+            ),
+        ]
+    )
+
+
+def build_gradient_boosting(
+    max_leaf_nodes: int = 31, learning_rate: float = 0.1, max_iter: int = 300
+) -> Pipeline:
+    """Gradient boosting: shallow trees added one at a time, each fixing the last errors.
+
+    loss="absolute_error" makes it target the median, the right goal for MAE.
+    The five low-cardinality columns are declared categorical, so the trees
+    split on groups of categories instead of on arbitrary integer codes. Early
+    stopping is off so that every run trains the same number of trees.
+    """
+    return Pipeline(
+        [
+            ("route", FunctionTransformer(add_route_columns)),
+            ("encode", tree_encoder()),
+            (
+                "model",
+                HistGradientBoostingRegressor(
+                    loss="absolute_error",
+                    max_leaf_nodes=max_leaf_nodes,
+                    learning_rate=learning_rate,
+                    max_iter=max_iter,
+                    categorical_features=CATEGORICAL,
+                    early_stopping=False,
+                    random_state=RANDOM_STATE,
+                ),
+            ),
+        ]
+    )
+
+
 # Model name -> (builder, family). New models are added here.
 MODELS: dict[str, tuple[Callable[..., Pipeline], str]] = {
     "ridge": (build_ridge, "linear"),
+    "random_forest": (build_random_forest, "bagging"),
+    "gradient_boosting": (build_gradient_boosting, "boosting"),
 }
