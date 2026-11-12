@@ -45,11 +45,14 @@ def git_state() -> dict[str, str]:
     }
 
 
-def start_run(run_name: str, tags: dict[str, str]) -> mlflow.ActiveRun:
-    """Start an MLflow run in the project experiment, with lineage tags."""
+def start_run(run_name: str, tags: dict[str, str], nested: bool = False) -> mlflow.ActiveRun:
+    """Start an MLflow run in the project experiment, with lineage tags.
+
+    nested=True starts a child of the active run (one combination of a sweep).
+    """
     mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
     mlflow.set_experiment(EXPERIMENT_NAME)
-    run = mlflow.start_run(run_name=run_name)
+    run = mlflow.start_run(run_name=run_name, nested=nested)
     mlflow.set_tags({**git_state(), "data_version": data_version(), **tags})
     return run
 
