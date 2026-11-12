@@ -30,6 +30,11 @@ DERIVED_CATEGORICAL = ["route", "route_aircraft_type"]
 RANDOM_STATE = 42
 
 
+def keep(columns: list[str], exclude: tuple[str, ...] | list[str]) -> list[str]:
+    """Columns minus the excluded ones, preserving order (used for ablations)."""
+    return [column for column in columns if column not in exclude]
+
+
 def add_route_columns(X: pd.DataFrame) -> pd.DataFrame:
     """Add route (origin + airline) and route + aircraft type as categories."""
     route = X["origin_airport"].astype(str) + "|" + X["airline"].astype(str)
@@ -49,7 +54,9 @@ TRUSTED_TYPES = [
 ]
 
 
-def build_ridge(alpha: float = 10.0, min_frequency: int = 20) -> Pipeline:
+def build_ridge(
+    alpha: float = 10.0, min_frequency: int = 20, exclude: tuple[str, ...] = ()
+) -> Pipeline:
     """Regularized linear model on one-hot categories, calendar and a linear trend.
 
     Calendar values are one-hot encoded (a linear model cannot learn that July
@@ -63,9 +70,9 @@ def build_ridge(alpha: float = 10.0, min_frequency: int = 20) -> Pipeline:
             (
                 "categories",
                 OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=min_frequency),
-                [*CATEGORICAL, *DERIVED_CATEGORICAL, *CALENDAR],
+                keep([*CATEGORICAL, *DERIVED_CATEGORICAL, *CALENDAR], exclude),
             ),
-            ("trend", StandardScaler(), TREND),
+            ("trend", StandardScaler(), keep(TREND, exclude)),
         ]
     )
     return Pipeline(
@@ -77,7 +84,7 @@ def build_ridge(alpha: float = 10.0, min_frequency: int = 20) -> Pipeline:
     )
 
 
-def tree_encoder() -> ColumnTransformer:
+def tree_encoder(exclude: tuple[str, ...] = ()) -> ColumnTransformer:
     """Encoding shared by the tree models.
 
     Low-cardinality categories become integer codes (unseen values become
@@ -97,20 +104,22 @@ def tree_encoder() -> ColumnTransformer:
                     unknown_value=np.nan,
                     encoded_missing_value=np.nan,
                 ),
-                CATEGORICAL,
+                keep(CATEGORICAL, exclude),
             ),
             (
                 "target",
                 TargetEncoder(target_type="continuous", random_state=RANDOM_STATE),
-                DERIVED_CATEGORICAL,
+                keep(DERIVED_CATEGORICAL, exclude),
             ),
-            ("numbers", "passthrough", [*CALENDAR, *TREND]),
+            ("numbers", "passthrough", keep([*CALENDAR, *TREND], exclude)),
         ],
         verbose_feature_names_out=False,
     ).set_output(transform="pandas")
 
 
-def build_random_forest(min_samples_leaf: int = 50, n_estimators: int = 100) -> Pipeline:
+def build_random_forest(
+    min_samples_leaf: int = 50, n_estimators: int = 100, exclude: tuple[str, ...] = ()
+) -> Pipeline:
     """Random forest: many deep trees on bootstrap samples, averaged.
 
     Uses squared error (the absolute-error criterion is far too slow at this
@@ -120,7 +129,7 @@ def build_random_forest(min_samples_leaf: int = 50, n_estimators: int = 100) -> 
     return Pipeline(
         [
             ("route", FunctionTransformer(add_route_columns)),
-            ("encode", tree_encoder()),
+            ("encode", tree_encoder(exclude)),
             (
                 "model",
                 RandomForestRegressor(
@@ -136,7 +145,10 @@ def build_random_forest(min_samples_leaf: int = 50, n_estimators: int = 100) -> 
 
 
 def build_gradient_boosting(
-    max_leaf_nodes: int = 31, learning_rate: float = 0.1, max_iter: int = 300
+    max_leaf_nodes: int = 31,
+    learning_rate: float = 0.1,
+    max_iter: int = 300,
+    exclude: tuple[str, ...] = (),
 ) -> Pipeline:
     """Gradient boosting: shallow trees added one at a time, each fixing the last errors.
 
@@ -148,7 +160,7 @@ def build_gradient_boosting(
     return Pipeline(
         [
             ("route", FunctionTransformer(add_route_columns)),
-            ("encode", tree_encoder()),
+            ("encode", tree_encoder(exclude)),
             (
                 "model",
                 HistGradientBoostingRegressor(
@@ -156,7 +168,7 @@ def build_gradient_boosting(
                     max_leaf_nodes=max_leaf_nodes,
                     learning_rate=learning_rate,
                     max_iter=max_iter,
-                    categorical_features=CATEGORICAL,
+                    categorical_features=keep(CATEGORICAL, exclude),
                     early_stopping=False,
                     random_state=RANDOM_STATE,
                 ),
@@ -165,7 +177,8 @@ def build_gradient_boosting(
     )
 
 
-# Model name -> (builder, family). New models are added here.
+# Model name -> (builder, family). New models are added here. Every builder
+# accepts exclude=[...] to drop input columns, for ablation studies.
 MODELS: dict[str, tuple[Callable[..., Pipeline], str]] = {
     "ridge": (build_ridge, "linear"),
     "random_forest": (build_random_forest, "bagging"),
