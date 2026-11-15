@@ -23,12 +23,17 @@ TREND_SHIFT_DAYS = 365
 
 
 def best_run_per_family(runs: pd.DataFrame) -> pd.DataFrame:
-    """Lowest valid MAE per model family, ignoring sweep parent runs."""
+    """Lowest valid MAE per model family, ignoring sweep parent runs.
+
+    On a tie (e.g. a deterministic model retrained to check reproducibility),
+    a run trained from a clean working tree wins over one with uncommitted changes.
+    """
     if "tags.sweep" in runs:
         runs = runs[runs["tags.sweep"] != "parent"]
     runs = runs.dropna(subset=["metrics.valid_mae"])
-    best = runs.loc[runs.groupby("tags.model_family")["metrics.valid_mae"].idxmin()]
-    return best.sort_values("metrics.valid_mae")
+    dirty = runs["tags.git_dirty"] == "true"
+    ordered = runs.assign(dirty=dirty).sort_values(["metrics.valid_mae", "dirty"], kind="stable")
+    return ordered.groupby("tags.model_family").head(1).drop(columns="dirty")
 
 
 def trend_response(run_id: str, features: pd.DataFrame, shift_days: int) -> float:
