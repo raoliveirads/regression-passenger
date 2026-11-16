@@ -9,6 +9,7 @@ from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, RegressorMixin, clone
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import Ridge
@@ -51,7 +52,56 @@ TRUSTED_TYPES = [
     "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor",
     "sklearn.utils.validation.check_array",
     "functools.partial",
+    f"{__name__}.DetrendedRegressor",
 ]
+
+
+class DetrendedRegressor(RegressorMixin, BaseEstimator):
+    """Wrap a model so that a linear time trend is removed before fitting and added back after.
+
+    Tree models cannot extrapolate: beyond the last training day, their
+    prediction stays flat. Here a single slope (passengers per day) is
+    estimated on training data, the model learns what is left
+    (target - slope * day), and predictions get slope * day back, so the trend
+    carries on beyond the training range.
+
+    The slope is estimated within groups of route + aircraft type + calendar
+    month: comparing the same route, aircraft and month across days and years
+    keeps two things out of it. Changes in the mix of routes and aircraft are
+    already captured by the model's own features, and seasonality would bias
+    the slope because the training period covers January to June twice but
+    July to December only once.
+    """
+
+    def __init__(
+        self,
+        estimator: BaseEstimator,
+        trend_column: str = "days_since_start",
+        group_columns: tuple[str, ...] = (
+            "origin_airport",
+            "airline",
+            "aircraft_type",
+            "departure_month",
+        ),
+    ) -> None:
+        self.estimator = estimator
+        self.trend_column = trend_column
+        self.group_columns = group_columns
+
+    def fit(self, X: pd.DataFrame, y: pd.Series) -> "DetrendedRegressor":
+        day = X[self.trend_column].astype(float)
+        target = pd.Series(np.asarray(y, dtype=float), index=X.index)
+        groups = [X[column] for column in self.group_columns]
+        # Fixed-effects slope: center day and target within each group, then
+        # least squares through the origin on the centered values.
+        day_centered = day - day.groupby(groups, observed=True).transform("mean")
+        target_centered = target - target.groupby(groups, observed=True).transform("mean")
+        self.slope_ = float((day_centered * target_centered).sum() / (day_centered**2).sum())
+        self.estimator_ = clone(self.estimator).fit(X, target - self.slope_ * day)
+        return self
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        return self.estimator_.predict(X) + self.slope_ * X[self.trend_column].to_numpy(float)
 
 
 def build_ridge(
@@ -177,10 +227,23 @@ def build_gradient_boosting(
     )
 
 
+def build_gradient_boosting_detrended(
+    max_leaf_nodes: int = 31,
+    learning_rate: float = 0.1,
+    max_iter: int = 300,
+    exclude: tuple[str, ...] = (),
+) -> DetrendedRegressor:
+    """Gradient boosting on the target minus a linear time trend (see DetrendedRegressor)."""
+    return DetrendedRegressor(
+        build_gradient_boosting(max_leaf_nodes, learning_rate, max_iter, exclude)
+    )
+
+
 # Model name -> (builder, family). New models are added here. Every builder
 # accepts exclude=[...] to drop input columns, for ablation studies.
 MODELS: dict[str, tuple[Callable[..., Pipeline], str]] = {
     "ridge": (build_ridge, "linear"),
     "random_forest": (build_random_forest, "bagging"),
     "gradient_boosting": (build_gradient_boosting, "boosting"),
+    "gradient_boosting_detrended": (build_gradient_boosting_detrended, "boosting"),
 }
