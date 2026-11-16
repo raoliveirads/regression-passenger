@@ -84,8 +84,12 @@ def fit_and_log(
         }
         mlflow.log_params({"model": model, **logged})
         mlflow.log_metrics(
-            {"train_mae": train_mae, "valid_mae": valid_mae, "valid_rmse": valid_rmse}
+            {"train_mae": train_mae, "valid_mae": valid_mae, "valid_rmse": valid_rmse},
         )
+        if hasattr(pipeline, "slope_"):
+            # Detrended models: the growth they add per year, for the comparison report.
+            mlflow.log_metric("trend_per_year", pipeline.slope_ * 365)
+
         # Categories as plain strings: that is how a caller (e.g. an API) sends them.
         example = valid[INPUT_COLUMNS].head(5).astype({column: str for column in CATEGORICAL})
         mlflow.sklearn.log_model(
