@@ -245,5 +245,5 @@ MODELS: dict[str, tuple[Callable[..., Pipeline], str]] = {
     "ridge": (build_ridge, "linear"),
     "random_forest": (build_random_forest, "bagging"),
     "gradient_boosting": (build_gradient_boosting, "boosting"),
-    "gradient_boosting_detrended": (build_gradient_boosting_detrended, "boosting"),
+    "gradient_boosting_detrended": (build_gradient_boosting_detrended, "boosting_detrended"),
 }
