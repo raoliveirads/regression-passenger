@@ -199,6 +199,8 @@ def build_gradient_boosting(
     learning_rate: float = 0.1,
     max_iter: int = 300,
     exclude: tuple[str, ...] = (),
+    min_samples_leaf: int = 20,
+    l2_regularization: float = 0.0,
 ) -> Pipeline:
     """Gradient boosting: shallow trees added one at a time, each fixing the last errors.
 
@@ -206,6 +208,8 @@ def build_gradient_boosting(
     The five low-cardinality columns are declared categorical, so the trees
     split on groups of categories instead of on arbitrary integer codes. Early
     stopping is off so that every run trains the same number of trees.
+    min_samples_leaf and l2_regularization default to scikit-learn's own
+    defaults, so runs from before they were exposed are reproduced unchanged.
     """
     return Pipeline(
         [
@@ -218,6 +222,8 @@ def build_gradient_boosting(
                     max_leaf_nodes=max_leaf_nodes,
                     learning_rate=learning_rate,
                     max_iter=max_iter,
+                    min_samples_leaf=min_samples_leaf,
+                    l2_regularization=l2_regularization,
                     categorical_features=keep(CATEGORICAL, exclude),
                     early_stopping=False,
                     random_state=RANDOM_STATE,
