@@ -36,6 +36,16 @@ def best_run_per_family(runs: pd.DataFrame) -> pd.DataFrame:
     return ordered.groupby("tags.model_family").head(1).drop(columns="dirty")
 
 
+def round_clean(value: float, digits: int = 2) -> float:
+    """Round, turning -0.0 into 0.0.
+
+    A tree model's trend response is zero up to floating-point noise, and the
+    sign of that noise changes between runs (parallel sums in a random
+    forest). Rounded, it would flip the CSV between 0.0 and -0.0 for no reason.
+    """
+    return round(value, digits) + 0.0
+
+
 def trend_response(run_id: str, features: pd.DataFrame, shift_days: int) -> float:
     """Mean change in predicted passengers if every flight happened shift_days later.
 
@@ -73,7 +83,7 @@ def main(
             "valid_rmse": best["metrics.valid_rmse"].round(2),
             "vs_baseline": (best["metrics.valid_mae"] - baseline_mae).round(2),
             "plus_1y_shift": [
-                round(trend_response(run_id, features, TREND_SHIFT_DAYS), 2)
+                round_clean(trend_response(run_id, features, TREND_SHIFT_DAYS), 2)
                 if family != "baseline"
                 else None
                 for run_id, family in zip(best["run_id"], best["tags.model_family"], strict=True)

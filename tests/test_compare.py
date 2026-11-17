@@ -1,6 +1,6 @@
 import pandas as pd
 
-from regression_passenger.modeling.compare import best_run_per_family
+from regression_passenger.modeling.compare import best_run_per_family, round_clean
 
 
 def make_runs(rows: list[tuple]) -> pd.DataFrame:
@@ -40,3 +40,9 @@ def test_one_run_per_family_sorted_and_parents_ignored():
         ]
     )
     assert best_run_per_family(runs)["run_id"].tolist() == ["gb", "baseline", "ridge"]
+
+
+def test_round_clean_removes_negative_zero():
+    # Regression test: -1e-15 rounded to -0.0 and changed the CSV between runs.
+    assert str(round_clean(-1e-15)) == "0.0"
+    assert round_clean(2.274) == 2.27
