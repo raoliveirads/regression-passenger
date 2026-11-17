@@ -61,9 +61,8 @@ def explain(
         return model.predict(pd.DataFrame(values, columns=columns))
 
     masker = shap.maskers.Independent(reference, max_samples=len(reference))
-    explanation = shap.PermutationExplainer(predict, masker, seed=RANDOM_STATE)(
-        explained, silent=True
-    )
+    # The progress bar stays on: with 1,000 flights this runs for several minutes.
+    explanation = shap.PermutationExplainer(predict, masker, seed=RANDOM_STATE)(explained)
     # Local accuracy: base value + contributions must equal each prediction.
     gap = np.abs(
         explanation.values.sum(axis=1) + explanation.base_values - model.predict(explained)
