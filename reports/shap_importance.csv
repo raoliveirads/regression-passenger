@@ -1,0 +1,12 @@
+feature,mean_abs_shap,share
+route_aircraft_type,26.573,0.605
+departure_hour,3.75,0.085
+days_since_start,3.474,0.079
+origin_airport,3.143,0.072
+aircraft_type,2.157,0.049
+departure_day_of_week,1.965,0.045
+departure_month,1.159,0.026
+airline,0.81,0.018
+flight_nature,0.553,0.013
+route,0.292,0.007
+service_type,0.064,0.001
