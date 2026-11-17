@@ -157,8 +157,65 @@ uv run python -m regression_passenger.modeling.train --model ridge --grid "alpha
 uv run python -m regression_passenger.modeling.tune            # Optuna search with the stopping rule
 uv run python -m regression_passenger.modeling.significance --run-a <run name> --run-b <run name>
 uv run python -m regression_passenger.modeling.compare         # rebuild reports/model_comparison.csv
+uv run python -m regression_passenger.modeling.explain         # global SHAP (several minutes)
+uv run python -m regression_passenger.modeling.explain_local   # local SHAP for three flights
+uv run python -m regression_passenger.modeling.sensitivity     # one-feature-at-a-time sensitivity
 uv run mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001
 ```
+
+## Explainability and sensitivity
+
+All three analyses explain the tuned gradient boosting model on validation flights; the test period is not used.
+
+### Global explanation (SHAP)
+
+SHAP splits each prediction into contributions per feature, which add up exactly to the difference between that prediction and an average training flight (142.5 passengers). `TreeExplainer`, the usual choice for tree models, was not used: it does not handle the native categorical splits of `HistGradientBoostingRegressor`, and its contributions did not add up to the predictions. The permutation explainer only calls `predict`, so it is exact about what the model does; additivity is checked on every run. 1,000 validation flights are explained against 100 training flights.
+
+![SHAP summary](reports/figures/shap_beeswarm.png)
+
+| Feature (as the trees see it) | Mean absolute contribution (passengers) |
+|---|---|
+| route + aircraft type mean (target encoded) | 26.6 |
+| departure hour | 3.8 |
+| days since start | 3.5 |
+| origin airport | 3.1 |
+| aircraft type | 2.2 |
+| day of week | 2.0 |
+| month | 1.2 |
+| others | < 1 |
+
+- The route + aircraft type mean is essentially the baseline, and its effect is monotonic. Aircraft type ranks low on its own because its information is already in that mean: correlated features share credit.
+- Late-night departures are predicted lower for the same route and aircraft.
+- No sign of leakage: train and validation MAE are close (17.11 vs 17.30), and the target encoder is cross-fitted.
+
+### Local explanations
+
+Three validation flights picked by rule (`reports/shap_local.csv`, `reports/figures/shap_waterfall_*.png`):
+
+| Case | Flight | Flown | Predicted | Reading |
+|---|---|---|---|---|
+| typical error | AZU, A20N, SBGR 15h | 140 | 152 | No dominant contribution |
+| largest over-prediction | AAL, B789, SBGR 22h | 4 | 282 | The route + aircraft mean is 265: almost certainly a reporting error in the source |
+| largest under-prediction | THY, A359, SBGR 19h | 245 | 54 | Different legs share one route (origin + airline, no destination): in training, this slot has a median of 51 passengers, the 23h slot 300 |
+
+### Sensitivity
+
+Three reference flights (a typical flight of each of the three most frequent route + aircraft groups) re-predicted while changing one feature at a time (`reports/sensitivity*.csv`).
+
+![Sensitivity](reports/figures/sensitivity_numeric.png)
+
+- Day of week and month react in a business-coherent way at Congonhas (Monday and Friday high, Tuesday low; July-September high), with ranges up to 24 passengers, much larger than their average SHAP: calendar effects come from interactions with airport and route.
+- Predictions stay flat after the end of training: every future prediction inherits the level of the last training weeks, so the model needs regular retraining (a fit takes 30 seconds).
+- Swapping the aircraft of a route to a pair never seen in training barely moves the prediction (A320 to E195 at Congonhas: +3, above the E195's capacity). Unknown route + aircraft pairs fall back to the global mean, and aircraft type carries little weight on its own.
+
+### What the explanations found
+
+| Finding | Impact | Candidate fix |
+|---|---|---|
+| Routes have no destination | Different legs from the same airport and airline are mixed (Turkish at Guarulhos) | Destination or flight number as a feature |
+| Unseen route + aircraft pairs ignore aircraft size | Unreliable predictions after fleet changes or on new routes | Seat capacity as a numeric feature, or a hierarchical fallback in the encoding |
+| Near-empty regular flights | Reporting errors are not caught by the capacity rule, which only caps the top | Data quality alert |
+| No extrapolation in time | Predictions freeze at the end of training | Regular retraining |
 
 ## How to run
 
@@ -230,10 +287,14 @@ uv run ruff format --check .
 │   ├── baselines.json          <- Baseline metrics (DVC metrics)
 │   ├── feature_relevance.json  <- Feature relevance metrics (DVC metrics)
 │   ├── hour_composition.csv    <- Hourly composition check
-│   └── model_comparison.csv    <- Best run per model family vs the baseline (from MLflow)
+│   ├── model_comparison.csv    <- Best run per model family vs the baseline (from MLflow)
+│   ├── shap_importance.csv     <- Global SHAP importance
+│   ├── shap_local.csv          <- Local SHAP contributions for three flights
+│   ├── sensitivity.csv         <- Sensitivity predictions (and sensitivity_smoothness.csv)
+│   └── figures/                <- SHAP and sensitivity plots
 ├── models/                 <- Trained/serialized model artifacts (not committed)
 ├── references/             <- Data dictionaries and supporting documentation
-├── tests/                  <- Test suite (pytest): comparison report, detrending, stopping rule
+├── tests/                  <- Test suite (pytest): comparison report, detrending, stopping rule, sensitivity
 │
 └── regression_passenger/   <- Source code (flat package layout, cookiecutter-data-science v2)
     ├── config.py           <- Centralized paths
@@ -250,14 +311,17 @@ uv run ruff format --check .
         ├── train.py              <- Train one model or a grid, logged to MLflow
         ├── tune.py               <- Optuna search with a noise-aware stopping rule
         ├── significance.py       <- Day-block bootstrap test of MAE differences
-        └── compare.py            <- Model comparison report from MLflow runs
+        ├── compare.py            <- Model comparison report from MLflow runs
+        ├── explain.py            <- Global SHAP explanation (permutation, additivity check)
+        ├── explain_local.py      <- Local SHAP explanations for rule-picked flights
+        └── sensitivity.py        <- One-feature-at-a-time sensitivity analysis
 ```
 
 ## Status
 
-**Done**: environment and CI; exploratory data analysis; data preparation with versioning (DVC) and data contracts; feature engineering, time-based split and baselines (baseline to beat: 18.26 MAE); three model families compared with experiment tracking; significance testing, detrending (not adopted) and Optuna tuning (best: gradient boosting, **17.30 MAE**).
+**Done**: environment and CI; exploratory data analysis; data preparation with versioning (DVC) and data contracts; feature engineering, time-based split and baselines (baseline to beat: 18.26 MAE); three model families compared with experiment tracking; significance testing, detrending (not adopted) and Optuna tuning (best: gradient boosting, **17.30 MAE**); explainability (global and local SHAP) and sensitivity analysis.
 
-**Next**: explainability (SHAP) and sensitivity analysis, then a single evaluation on the test period, and deployment.
+**Next**: a short improvement cycle on what the explanations found (seat capacity, destination), then a single evaluation on the test period, and deployment.
 
 This is a work-in-progress portfolio project. Business context, planning and architecture decisions are tracked outside this repository and will be consolidated into the final documentation.
 
