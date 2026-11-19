@@ -12,6 +12,15 @@ Airport operators and airlines need passenger demand forecasts per flight to siz
 
 The primary metric is **MAE** (mean absolute error, in passengers per flight): reporting errors in the source should not dominate the evaluation. RMSE is tracked as a secondary metric.
 
+## Results at a glance
+
+| | MAE (passengers per flight) |
+|---|---|
+| Baseline: median by route + aircraft type | 18.95 |
+| **Gradient boosting (final model)** | **17.05** (−1.89, 95% CI [−2.10, −1.69]) |
+
+Measured once on October-December 2025, a period that influenced no modeling decision, with expectations committed before the evaluation. The details, including where the model is weaker than the baseline, are in [Robust validation and test](#robust-validation-and-test).
+
 ## Data pipeline
 
 **Source**: [ANAC — Airport Movement Data (RIMA)](https://www.gov.br/anac/pt-br/acesso-a-informacao/dados-abertos/areas-de-atuacao/operador-aeroportuario/dados-de-movimentacao-aeroportuaria), January 2024 to December 2025 (24 monthly CSV files). One row of the final dataset is one departing flight.
@@ -56,7 +65,7 @@ Only stateless, row-wise transformations live here. Anything learned from other 
 
 - **Aircraft type normalization**: aircraft types are reported by each airport operator, and some airports record IATA codes or local suffixes. Codes are mapped to ICAO designators by aircraft identity, never by target similarity (99 → 56 codes). Unknown, ambiguous or physically impossible codes (e.g. a 3-seat helicopter reported with 168 passengers) become `UNKNOWN`; the flight is kept.
 - **Physical plausibility**: flights reporting more passengers than the aircraft's maximum certified seating + 10% (lap infants) are excluded, 1,260 flights (0.08%). This is a physical rule from an external reference, not statistical outlier removal: a full but possible flight stays. Capacities live in `data/external/aircraft_capacity.csv`, hand-curated and versioned in Git; the 10 most frequent types (~87% of flights) were checked against public specifications.
-- **Calendar features** from the scheduled (not actual) departure: hour, day of week, month, and days since 2024-01-01 (a fixed origin, so values don't shift with the loaded date range).
+- **Calendar features** from the scheduled (not actual) departure: hour, day of week, month, and days since 2024-01-01 (a fixed origin, so values don't shift with the loaded date range). The days-since-start trend is not used by the final model (see Robust validation).
 - **Seat capacity** (`seats`): maximum certified seating of the aircraft type, from the same reference table; missing for `UNKNOWN` aircraft. Available to the models, but not used by the selected one (see Improvement cycle).
 
 ### Time-based split (`build_splits`)
@@ -161,12 +170,14 @@ uv run python -m regression_passenger.modeling.compare         # rebuild reports
 uv run python -m regression_passenger.modeling.explain         # global SHAP (several minutes)
 uv run python -m regression_passenger.modeling.explain_local   # local SHAP for three flights
 uv run python -m regression_passenger.modeling.sensitivity     # one-feature-at-a-time sensitivity
+uv run python -m regression_passenger.modeling.backtest        # rolling-origin backtest (add --exclude <column>)
+uv run python -m regression_passenger.modeling.evaluate_test   # single test evaluation (refuses to run twice)
 uv run mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001
 ```
 
 ## Explainability and sensitivity
 
-All three analyses explain the tuned gradient boosting model on validation flights; the test period is not used.
+All three analyses explain the tuned gradient boosting model on validation flights; the test period is not used. They were run before the backtest removed `days_since_start` from the final model; the findings on routes, aircraft and calendar still apply, and the one on time (predictions freeze at the end of training) is the reason it was removed.
 
 ### Global explanation (SHAP)
 
@@ -225,6 +236,38 @@ Before opening the test period, the explanations' findings were tried as fixes, 
 **Seat capacity (not adopted).** Training the tuned model with and without `seats` on the same data: 17.42 vs 17.30 MAE, +0.12 with a 95% interval of [+0.10, +0.14], so it is worse. Seating is an exact function of aircraft type: for every type seen in training it adds no information (Ridge is unchanged with it, 18.73), and its value would be limited to unseen route + aircraft pairs, which are rare in validation. With hyperparameters tuned without it, it changes the trees' splits and worsens the average.
 
 **Why the cycle stopped there.** Two well-motivated fixes (detrending and seat capacity) were tested and rejected. The remaining weaknesses (no destination, unseen pairs) concern segments the validation period barely contains, so it cannot tell whether a fix helps, and each extra attempt raises the risk of fitting the validation period itself. They are documented as future work, and the tuned gradient boosting goes to the test period unchanged.
+
+## Robust validation and test
+
+### Rolling-origin backtest
+
+The validation split is a single quarter. Before opening the test, the tuned model and the baseline were refitted on four expanding windows of the development period (train + valid), each predicting the next quarter (`regression_passenger/modeling/backtest.py`, `reports/backtest*.csv`). Never a random k-fold: shuffling flights would let the model learn from the future.
+
+| Quarter predicted | Trained on | With `days_since_start` | Without | Baseline |
+|---|---|---|---|---|
+| Oct-Dec 2024 | Jan-Sep 2024 | 19.22 | 19.45 | 20.88 |
+| Jan-Mar 2025 | Jan-Dec 2024 | **23.14** | 19.68 | 20.80 |
+| Apr-Jun 2025 | Jan 2024-Mar 2025 | 19.61 | 19.26 | 20.37 |
+| Jul-Sep 2025 (validation) | Jan 2024-Jun 2025 | 17.30 | **16.98** | 18.26 |
+| **Mean** | | 19.82 | **18.84** | 20.08 |
+
+With the trend feature, the model **lost to the baseline** in Q1 2025: trees freeze the level at the end of training, and a December cut-off projected the high season onto the next quarter. Without it, the model beats the baseline in every quarter, by 1.1 to 1.4 passengers, with intervals entirely below zero. Following a rule written before running (lower mean MAE over the four quarters), the final model drops `days_since_start`. Growth after training is left to regular retraining (the median bias is slightly negative).
+
+### Test evaluation (October-December 2025)
+
+Evaluated **once** (`regression_passenger/modeling/evaluate_test.py`). Expectations and reading rules were committed before the test target was read (`reports/test_preregistration.md`); the command refuses to run if they are not committed, if the working tree is dirty, or if the test was already evaluated. The final model is refitted on train + valid, as in the backtest, and logged to MLflow.
+
+| | Model | Baseline | Gain (95% CI) |
+|---|---|---|---|
+| **Test MAE** | **17.05** | 18.95 | **−1.89** [−2.10, −1.69] |
+| Test RMSE | 24.66 | | |
+
+Against the pre-registration:
+
+- **The model beats the baseline on the test period**, with about 10% lower error.
+- MAE within the expected range (17 to 20). The gain is larger than expected (−1.1 to −1.5), most likely because the final model is the first one trained with a full October-December quarter. It was reported, not corrected.
+- By segment (`reports/test_by_segment.csv`): the model wins on domestic (16.47 vs 18.30) and international (22.71 vs 25.24) flights. On the 291 flights whose route + aircraft pair never appeared in development, it is **much worse than the baseline (79.1 vs 41.1)**: the weak spot found by the sensitivity analysis. A fallback to the baseline for unseen pairs is proposed for deployment, to be validated on data after December 2025, not on this test.
+- The test split includes 5 flights scheduled for 2026-01-01 00:00-00:10 (reported in the December file). They were kept, as the split was defined before the evaluation.
 
 ## How to run
 
@@ -300,10 +343,13 @@ uv run ruff format --check .
 │   ├── shap_importance.csv     <- Global SHAP importance
 │   ├── shap_local.csv          <- Local SHAP contributions for three flights
 │   ├── sensitivity.csv         <- Sensitivity predictions (and sensitivity_smoothness.csv)
+│   ├── backtest*.csv           <- Rolling-origin backtest, with and without the trend feature
+│   ├── test_preregistration.md <- Test expectations, committed before the evaluation
+│   ├── test_results.json       <- Test results (and test_by_segment.csv, test_by_month.csv)
 │   └── figures/                <- SHAP and sensitivity plots
 ├── models/                 <- Trained/serialized model artifacts (not committed)
 ├── references/             <- Data dictionaries and supporting documentation
-├── tests/                  <- Test suite (pytest): comparison report, detrending, stopping rule, sensitivity, seats
+├── tests/                  <- Test suite (pytest): comparison report, detrending, stopping rule, sensitivity, seats, backtest, test guard
 │
 └── regression_passenger/   <- Source code (flat package layout, cookiecutter-data-science v2)
     ├── config.py           <- Centralized paths
@@ -323,14 +369,16 @@ uv run ruff format --check .
         ├── compare.py            <- Model comparison report from MLflow runs
         ├── explain.py            <- Global SHAP explanation (permutation, additivity check)
         ├── explain_local.py      <- Local SHAP explanations for rule-picked flights
-        └── sensitivity.py        <- One-feature-at-a-time sensitivity analysis
+        ├── sensitivity.py        <- One-feature-at-a-time sensitivity analysis
+        ├── backtest.py           <- Rolling-origin backtest against the baseline
+        └── evaluate_test.py      <- Single test evaluation with honesty guards
 ```
 
 ## Status
 
-**Done**: environment and CI; exploratory data analysis; data preparation with versioning (DVC) and data contracts; feature engineering, time-based split and baselines (baseline to beat: 18.26 MAE); three model families compared with experiment tracking; significance testing, detrending (not adopted) and Optuna tuning (best: gradient boosting, **17.30 MAE**); explainability (global and local SHAP) and sensitivity analysis; an improvement cycle on what the explanations found (seat capacity tried and not adopted).
+**Done**: environment and CI; exploratory data analysis; data preparation with versioning (DVC) and data contracts; feature engineering, time-based split and baselines (baseline to beat: 18.26 MAE); three model families compared with experiment tracking; significance testing, detrending (not adopted) and Optuna tuning (best: gradient boosting, **17.30 MAE**); explainability (global and local SHAP) and sensitivity analysis; an improvement cycle on what the explanations found (seat capacity tried and not adopted); rolling-origin backtest (trend feature removed) and a single, pre-registered test evaluation (**test MAE 17.05 vs 18.95 for the baseline**).
 
-**Next**: a single evaluation of the tuned gradient boosting on the test period, then deployment.
+**Next**: tests of the critical functions, an end-to-end reproducible pipeline with a model registry, then deployment (API, Docker, monitoring and retraining).
 
 This is a work-in-progress portfolio project. Business context, planning and architecture decisions are tracked outside this repository and will be consolidated into the final documentation.
 
