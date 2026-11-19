@@ -57,6 +57,7 @@ Only stateless, row-wise transformations live here. Anything learned from other 
 - **Aircraft type normalization**: aircraft types are reported by each airport operator, and some airports record IATA codes or local suffixes. Codes are mapped to ICAO designators by aircraft identity, never by target similarity (99 → 56 codes). Unknown, ambiguous or physically impossible codes (e.g. a 3-seat helicopter reported with 168 passengers) become `UNKNOWN`; the flight is kept.
 - **Physical plausibility**: flights reporting more passengers than the aircraft's maximum certified seating + 10% (lap infants) are excluded, 1,260 flights (0.08%). This is a physical rule from an external reference, not statistical outlier removal: a full but possible flight stays. Capacities live in `data/external/aircraft_capacity.csv`, hand-curated and versioned in Git; the 10 most frequent types (~87% of flights) were checked against public specifications.
 - **Calendar features** from the scheduled (not actual) departure: hour, day of week, month, and days since 2024-01-01 (a fixed origin, so values don't shift with the loaded date range).
+- **Seat capacity** (`seats`): maximum certified seating of the aircraft type, from the same reference table; missing for `UNKNOWN` aircraft. Available to the models, but not used by the selected one (see Improvement cycle).
 
 ### Time-based split (`build_splits`)
 
@@ -212,10 +213,18 @@ Three reference flights (a typical flight of each of the three most frequent rou
 
 | Finding | Impact | Candidate fix |
 |---|---|---|
-| Routes have no destination | Different legs from the same airport and airline are mixed (Turkish at Guarulhos) | Destination or flight number as a feature |
-| Unseen route + aircraft pairs ignore aircraft size | Unreliable predictions after fleet changes or on new routes | Seat capacity as a numeric feature, or a hierarchical fallback in the encoding |
+| Routes have no destination | Different legs from the same airport and airline are mixed (Turkish at Guarulhos) | Destination or flight number as a feature (future work) |
+| Unseen route + aircraft pairs ignore aircraft size | Unreliable predictions after fleet changes or on new routes | Seat capacity as a numeric feature (tried, not adopted, see below), or a hierarchical fallback in the encoding (future work) |
 | Near-empty regular flights | Reporting errors are not caught by the capacity rule, which only caps the top | Data quality alert |
 | No extrapolation in time | Predictions freeze at the end of training | Regular retraining |
+
+### Improvement cycle before the test
+
+Before opening the test period, the explanations' findings were tried as fixes, each with a decision rule written before the result: the new model must not be worse on validation with an interval entirely above zero.
+
+**Seat capacity (not adopted).** Training the tuned model with and without `seats` on the same data: 17.42 vs 17.30 MAE, +0.12 with a 95% interval of [+0.10, +0.14], so it is worse. Seating is an exact function of aircraft type: for every type seen in training it adds no information (Ridge is unchanged with it, 18.73), and its value would be limited to unseen route + aircraft pairs, which are rare in validation. With hyperparameters tuned without it, it changes the trees' splits and worsens the average.
+
+**Why the cycle stopped there.** Two well-motivated fixes (detrending and seat capacity) were tested and rejected. The remaining weaknesses (no destination, unseen pairs) concern segments the validation period barely contains, so it cannot tell whether a fix helps, and each extra attempt raises the risk of fitting the validation period itself. They are documented as future work, and the tuned gradient boosting goes to the test period unchanged.
 
 ## How to run
 
@@ -294,7 +303,7 @@ uv run ruff format --check .
 │   └── figures/                <- SHAP and sensitivity plots
 ├── models/                 <- Trained/serialized model artifacts (not committed)
 ├── references/             <- Data dictionaries and supporting documentation
-├── tests/                  <- Test suite (pytest): comparison report, detrending, stopping rule, sensitivity
+├── tests/                  <- Test suite (pytest): comparison report, detrending, stopping rule, sensitivity, seats
 │
 └── regression_passenger/   <- Source code (flat package layout, cookiecutter-data-science v2)
     ├── config.py           <- Centralized paths
@@ -319,9 +328,9 @@ uv run ruff format --check .
 
 ## Status
 
-**Done**: environment and CI; exploratory data analysis; data preparation with versioning (DVC) and data contracts; feature engineering, time-based split and baselines (baseline to beat: 18.26 MAE); three model families compared with experiment tracking; significance testing, detrending (not adopted) and Optuna tuning (best: gradient boosting, **17.30 MAE**); explainability (global and local SHAP) and sensitivity analysis.
+**Done**: environment and CI; exploratory data analysis; data preparation with versioning (DVC) and data contracts; feature engineering, time-based split and baselines (baseline to beat: 18.26 MAE); three model families compared with experiment tracking; significance testing, detrending (not adopted) and Optuna tuning (best: gradient boosting, **17.30 MAE**); explainability (global and local SHAP) and sensitivity analysis; an improvement cycle on what the explanations found (seat capacity tried and not adopted).
 
-**Next**: a short improvement cycle on what the explanations found (seat capacity, destination), then a single evaluation on the test period, and deployment.
+**Next**: a single evaluation of the tuned gradient boosting on the test period, then deployment.
 
 This is a work-in-progress portfolio project. Business context, planning and architecture decisions are tracked outside this repository and will be consolidated into the final documentation.
 
