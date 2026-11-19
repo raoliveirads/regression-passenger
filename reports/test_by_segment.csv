@@ -1,0 +1,5 @@
+segment,value,flights,model_mae,baseline_mae
+flight_nature,D,185257,16.47,18.3
+flight_nature,I,18992,22.71,25.24
+route_aircraft,seen,203958,16.96,18.92
+route_aircraft,unseen,291,79.12,41.07
