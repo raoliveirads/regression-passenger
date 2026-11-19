@@ -18,6 +18,7 @@ project.
 """
 
 from pathlib import Path
+from typing import Annotated
 
 from loguru import logger
 import numpy as np
@@ -80,10 +81,15 @@ def median_baseline(train: pd.DataFrame, predict: pd.DataFrame) -> np.ndarray:
 
 @app.command()
 def main(
+    exclude: Annotated[
+        list[str] | None, typer.Option(help="Extra input column to drop, repeatable")
+    ] = None,
     splits_dir: Path = PROCESSED_DATA_DIR / "splits",
     output_dir: Path = REPORTS_DIR,
 ) -> None:
-    """Write reports/backtest.csv (per fold) and reports/backtest_by_month.csv."""
+    """Write reports/backtest[_without_<columns>].csv and the matching _by_month file."""
+    params = {**CHAMPION, "exclude": (*CHAMPION["exclude"], *(exclude or []))}
+    suffix = "".join(f"_without_{column}" for column in exclude or [])
     columns = [*INPUT_COLUMNS, TARGET_COLUMN]
     development = pd.concat(
         [
@@ -98,7 +104,7 @@ def main(
     for number, (start, end) in enumerate(make_folds(WINDOW_STARTS, WINDOW_MONTHS), start=1):
         train = development[days < start]
         window = development[(days >= start) & (days < end)]
-        model = build_gradient_boosting(**CHAMPION).fit(train[INPUT_COLUMNS], train[TARGET_COLUMN])
+        model = build_gradient_boosting(**params).fit(train[INPUT_COLUMNS], train[TARGET_COLUMN])
         predicted_model = model.predict(window[INPUT_COLUMNS])
         predicted_baseline = median_baseline(train, window)
 
@@ -137,7 +143,20 @@ def main(
                 "bias": (predicted_model - actual).to_numpy(),
             }
         )
-        by_month = errors.groupby("month").mean().round(2).reset_index()
+        # Mean bias: what totals (passengers per day at an airport) would be off by.
+        # Median bias: what the model aims at (absolute error loss), so it reads
+        # drift without the gap between mean and median of a skewed target.
+        by_month = (
+            errors.groupby("month")
+            .agg(
+                model=("model", "mean"),
+                baseline=("baseline", "mean"),
+                mean_bias=("bias", "mean"),
+                median_bias=("bias", "median"),
+            )
+            .round(2)
+            .reset_index()
+        )
         months.append(by_month.assign(fold=number))
         logger.info(
             f"Fold {number}: model {model_mae:.2f}, baseline {baseline_mae:.2f}, "
@@ -145,13 +164,15 @@ def main(
         )
 
     table = pd.DataFrame(folds)
-    by_month = pd.concat(months, ignore_index=True)[["fold", "month", "model", "baseline", "bias"]]
+    by_month = pd.concat(months, ignore_index=True)[
+        ["fold", "month", "model", "baseline", "mean_bias", "median_bias"]
+    ]
     output_dir.mkdir(parents=True, exist_ok=True)
-    table.to_csv(output_dir / "backtest.csv", index=False)
-    by_month.to_csv(output_dir / "backtest_by_month.csv", index=False)
+    table.to_csv(output_dir / f"backtest{suffix}.csv", index=False)
+    by_month.to_csv(output_dir / f"backtest{suffix}_by_month.csv", index=False)
     logger.info(f"Per fold\n{table.to_string(index=False)}")
     logger.info(f"By month after the end of training\n{by_month.to_string(index=False)}")
-    logger.success(f"Wrote {output_dir / 'backtest.csv'} and backtest_by_month.csv")
+    logger.success(f"Wrote backtest{suffix}.csv and backtest{suffix}_by_month.csv in {output_dir}")
 
 
 if __name__ == "__main__":
