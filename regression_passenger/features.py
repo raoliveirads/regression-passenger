@@ -130,16 +130,16 @@ def main(
         f"Dropped {dropped:,} flights above aircraft capacity "
         f"+{PLAUSIBILITY_TOLERANCE:.0%} ({dropped / len(normalized):.3%})"
     )
-    with_seats = add_seats(plausible, capacity)
-    missing = with_seats["seats"].isna()
-    missing_types = sorted(with_seats.loc[missing, "aircraft_type"].astype(str).unique())
-    logger.info(f"Added seats: {missing.sum():,} flights without capacity {missing_types}")
-    features = add_calendar_features(with_seats)
+    features = add_calendar_features(plausible)
     logger.info(
         f"Added calendar features: {features['scheduled_departure'].min():%Y-%m-%d} "
         f"to {features['scheduled_departure'].max():%Y-%m-%d}, "
         f"days_since_start up to {features['days_since_start'].max()}"
     )
+    features = add_seats(features, capacity)
+    missing = features["seats"].isna()
+    missing_types = sorted(features.loc[missing, "aircraft_type"].astype(str).unique())
+    logger.info(f"Added seats: {missing.sum():,} flights without capacity {missing_types}")
 
     # Fail fast: refuse to write a dataset that breaks its contract.
     FEATURES_SCHEMA.validate(features, lazy=True)
