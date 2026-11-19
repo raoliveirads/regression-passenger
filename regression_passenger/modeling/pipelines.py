@@ -12,6 +12,7 @@ import pandas as pd
 from sklearn.base import BaseEstimator, RegressorMixin, clone
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
+from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Ridge
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import (
@@ -25,7 +26,10 @@ from sklearn.preprocessing import (
 CATEGORICAL = ["origin_airport", "airline", "aircraft_type", "flight_nature", "service_type"]
 CALENDAR = ["departure_hour", "departure_day_of_week", "departure_month"]
 TREND = ["days_since_start"]
-INPUT_COLUMNS = [*CATEGORICAL, *CALENDAR, *TREND]
+# Maximum certified seating of the aircraft type (external table, Phase 6);
+# missing for UNKNOWN aircraft.
+CAPACITY = ["seats"]
+INPUT_COLUMNS = [*CATEGORICAL, *CALENDAR, *TREND, *CAPACITY]
 # Interactions the baselines showed to matter, built inside the pipeline.
 DERIVED_CATEGORICAL = ["route", "route_aircraft_type"]
 RANDOM_STATE = 42
@@ -123,6 +127,15 @@ def build_ridge(
                 keep([*CATEGORICAL, *DERIVED_CATEGORICAL, *CALENDAR], exclude),
             ),
             ("trend", StandardScaler(), keep(TREND, exclude)),
+            (
+                "capacity",
+                # A linear model cannot take missing values: UNKNOWN aircraft get
+                # the median seating of training flights.
+                Pipeline(
+                    [("impute", SimpleImputer(strategy="median")), ("scale", StandardScaler())]
+                ),
+                keep(CAPACITY, exclude),
+            ),
         ]
     )
     return Pipeline(
@@ -161,7 +174,7 @@ def tree_encoder(exclude: tuple[str, ...] = ()) -> ColumnTransformer:
                 TargetEncoder(target_type="continuous", random_state=RANDOM_STATE),
                 keep(DERIVED_CATEGORICAL, exclude),
             ),
-            ("numbers", "passthrough", keep([*CALENDAR, *TREND], exclude)),
+            ("numbers", "passthrough", keep([*CALENDAR, *TREND, *CAPACITY], exclude)),
         ],
         verbose_feature_names_out=False,
     ).set_output(transform="pandas")
