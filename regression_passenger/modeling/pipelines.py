@@ -56,6 +56,7 @@ TRUSTED_TYPES = [
     "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor",
     "sklearn.utils.validation.check_array",
     "functools.partial",
+    "numpy.dtype",  # stored by SimpleImputer (Ridge); describes a data type, runs no code
     f"{__name__}.DetrendedRegressor",
 ]
 
