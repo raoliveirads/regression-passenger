@@ -1,0 +1,11 @@
+{
+  "test_flights": 204249,
+  "model_mae": 17.053,
+  "model_rmse": 24.658,
+  "baseline_mae": 18.947,
+  "gain": -1.894,
+  "gain_ci_low": -2.101,
+  "gain_ci_high": -1.687,
+  "mean_bias": 4.414,
+  "median_bias": -0.414
+}
