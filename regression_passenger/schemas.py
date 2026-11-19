@@ -261,6 +261,9 @@ FEATURES_SCHEMA = (
             # Can be slightly negative: a flight scheduled late on 2023-12-31
             # that departs after midnight is reported in January 2024.
             "days_since_start": pa.Column("int64"),
+            # Maximum certified seating of the aircraft type (external table);
+            # missing for UNKNOWN aircraft.
+            "seats": pa.Column("float64", pa.Check.gt(0), nullable=True),
         }
     )
     .set_name("features_departures")

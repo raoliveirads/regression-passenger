@@ -68,6 +68,21 @@ def drop_implausible_passengers(
     return df[~implausible]
 
 
+def add_seats(df: pd.DataFrame, capacity: pd.DataFrame) -> pd.DataFrame:
+    """Add the maximum certified seating of each flight's aircraft type.
+
+    Aircraft codes reach the model as categories with no notion of size. As a
+    number, seating lets trees learn that a larger aircraft carries more
+    passengers, including for a route + aircraft pair never seen in training
+    (Phase 9, sensitivity analysis). max_seats, not ceiling_seats: the ceiling
+    is a tolerance for the plausibility check, not the aircraft's size. Must
+    run after normalize_aircraft_type. UNKNOWN aircraft have no capacity and
+    get a missing value.
+    """
+    seats = df["aircraft_type"].astype(str).map(capacity.set_index("aircraft_type")["max_seats"])
+    return df.assign(seats=seats.astype("float64"))
+
+
 def add_calendar_features(df: pd.DataFrame) -> pd.DataFrame:
     """Add hour, day of week, month and a linear trend from the scheduled departure.
 
@@ -121,6 +136,10 @@ def main(
         f"to {features['scheduled_departure'].max():%Y-%m-%d}, "
         f"days_since_start up to {features['days_since_start'].max()}"
     )
+    features = add_seats(features, capacity)
+    missing = features["seats"].isna()
+    missing_types = sorted(features.loc[missing, "aircraft_type"].astype(str).unique())
+    logger.info(f"Added seats: {missing.sum():,} flights without capacity {missing_types}")
 
     # Fail fast: refuse to write a dataset that breaks its contract.
     FEATURES_SCHEMA.validate(features, lazy=True)
