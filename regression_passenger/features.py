@@ -94,7 +94,7 @@ def add_calendar_features(df: pd.DataFrame) -> pd.DataFrame:
     scheduled = df[SCHEDULED_DEPARTURE_COLUMN]
     return df.assign(
         departure_hour=scheduled.dt.hour.astype("int64"),
-        departure_day_of_week=scheduled.dt.dayofweek.astype("int64"),
+        departure_day_of_week=scheduled.dt.day_of_week.astype("int64"),
         departure_month=scheduled.dt.month.astype("int64"),
         days_since_start=(scheduled - TREND_ORIGIN).dt.days.astype("int64"),
     )

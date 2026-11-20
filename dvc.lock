@@ -70,8 +70,8 @@ stages:
       size: 1092
     - path: regression_passenger/features.py
       hash: md5
-      md5: f8297c2ed41848d9b3e5f428918b7e49
-      size: 6206
+      md5: acf0784ec221abc6a5be4b08393b705d
+      size: 6208
     - path: regression_passenger/schemas.py
       hash: md5
       md5: 2b1c308cc786a7414958c4719b1898c3
