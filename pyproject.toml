@@ -41,7 +41,7 @@ requires-python = "~=3.11.0"
 [tool.ruff]
 line-length = 99
 src = ["regression_passenger"]
-include = ["pyproject.toml", "regression_passenger/**/*.py"]
+include = ["pyproject.toml", "regression_passenger/**/*.py", "tests/**/*.py"]
 
 [tool.ruff.lint]
 extend-select = ["I"]  # Add import sorting
