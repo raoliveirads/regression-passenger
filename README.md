@@ -304,10 +304,24 @@ git config diff.ipynb.textconv "$(git config --get diff.ipynb.textconv) --keep-o
 ### Tests and lint
 
 ```bash
-uv run pytest
+uv run pytest                                                   # unit tests (run in CI on every push)
+uv run pytest --cov=regression_passenger --cov-report=term-missing
 uv run ruff check .
 uv run ruff format --check .
 ```
+
+The tests use small hand-made tables, never the real data files, and import column lists, codes and thresholds from `schemas.py` instead of copying them. What they protect:
+
+| Area | Tests |
+|---|---|
+| Raw to interim (`dataset.py`) | Commercial, departure and service-type filters; target sum; schema check of the monthly files; reading ANAC's CSV format (preamble, `;`, latin-1 fallback) |
+| Interim to processed (`processing.py`) | Integer target; zero-passenger flights dropped; only pre-departure columns survive (the passenger counts that sum to the target do not); a malformed time raises |
+| Features (`features.py`) | Aircraft code normalization; the physical plausibility boundary; calendar features; seat capacity |
+| Contracts (`schemas.py`) | Each contract accepts a valid row and rejects what it exists to catch: a leakage column coming back, general aviation, malformed passenger counts, duplicate keys, codes that should have been normalized, columns out of order |
+| Split (`splits.py`) | Each flight lands in exactly one part at the date boundaries |
+| Modeling | Comparison report, detrending, the tuning stopping rule, sensitivity, backtest folds and baseline, the test-evaluation guard |
+
+**Regression tests** cover every bug found during the project: business-key deduplication colliding rows whose key has a missing part (pandas treats `NaN == NaN` as equal), an empty airline operator passing as commercial, a negative zero flipping in the comparison report, a dirty run winning a tie, and feature columns out of contract order. Each was checked to fail on the old code. Data-loading `main` functions are covered by `dvc repro` and the contracts rather than unit tests. Coverage: 41% of `regression_passenger/`.
 
 ## Project Organization
 
@@ -349,7 +363,7 @@ uv run ruff format --check .
 │   └── figures/                <- SHAP and sensitivity plots
 ├── models/                 <- Trained/serialized model artifacts (not committed)
 ├── references/             <- Data dictionaries and supporting documentation
-├── tests/                  <- Test suite (pytest): comparison report, detrending, stopping rule, sensitivity, seats, backtest, test guard
+├── tests/                  <- Test suite (pytest): data preparation, contracts, split, features and modeling
 │
 └── regression_passenger/   <- Source code (flat package layout, cookiecutter-data-science v2)
     ├── config.py           <- Centralized paths
@@ -376,9 +390,9 @@ uv run ruff format --check .
 
 ## Status
 
-**Done**: environment and CI; exploratory data analysis; data preparation with versioning (DVC) and data contracts; feature engineering, time-based split and baselines (baseline to beat: 18.26 MAE); three model families compared with experiment tracking; significance testing, detrending (not adopted) and Optuna tuning (best: gradient boosting, **17.30 MAE**); explainability (global and local SHAP) and sensitivity analysis; an improvement cycle on what the explanations found (seat capacity tried and not adopted); rolling-origin backtest (trend feature removed) and a single, pre-registered test evaluation (**test MAE 17.05 vs 18.95 for the baseline**).
+**Done**: environment and CI; exploratory data analysis; data preparation with versioning (DVC) and data contracts; feature engineering, time-based split and baselines (baseline to beat: 18.26 MAE); three model families compared with experiment tracking; significance testing, detrending (not adopted) and Optuna tuning (best: gradient boosting, **17.30 MAE**); explainability (global and local SHAP) and sensitivity analysis; an improvement cycle on what the explanations found (seat capacity tried and not adopted); rolling-origin backtest (trend feature removed) and a single, pre-registered test evaluation (**test MAE 17.05 vs 18.95 for the baseline**); unit and regression tests for data preparation, contracts and modeling.
 
-**Next**: tests of the critical functions, an end-to-end reproducible pipeline with a model registry, then deployment (API, Docker, monitoring and retraining).
+**Next**: an end-to-end reproducible pipeline with a model registry, then deployment (API, Docker, monitoring and retraining).
 
 This is a work-in-progress portfolio project. Business context, planning and architecture decisions are tracked outside this repository and will be consolidated into the final documentation.
 
