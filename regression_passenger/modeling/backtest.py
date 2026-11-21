@@ -27,6 +27,7 @@ import typer
 
 from regression_passenger.config import PROCESSED_DATA_DIR, REPORTS_DIR
 from regression_passenger.features import TREND_ORIGIN
+from regression_passenger.modeling.final_config import load_final_config
 from regression_passenger.modeling.pipelines import (
     INPUT_COLUMNS,
     RANDOM_STATE,
@@ -41,15 +42,9 @@ from regression_passenger.schemas import TARGET_COLUMN
 
 app = typer.Typer()
 
-# The tuned model of Phase 8, without seats (not adopted in the improvement cycle).
-CHAMPION = {
-    "max_leaf_nodes": 138,
-    "learning_rate": 0.0343,
-    "max_iter": 600,
-    "min_samples_leaf": 150,
-    "l2_regularization": 0.000171,
-    "exclude": ("seats",),
-}
+# The tuned hyperparameters (params.yaml). Only seats is dropped by default:
+# whether to drop days_since_start is what the backtest itself decides (--exclude).
+CHAMPION = {**load_final_config().hyperparameters.model_dump(), "exclude": ("seats",)}
 WINDOW_STARTS = ["2024-10-01", "2025-01-01", "2025-04-01", "2025-07-01"]
 WINDOW_MONTHS = 3
 BASELINE_LEVELS = [["origin_airport", "airline", "aircraft_type"], ["aircraft_type"]]
