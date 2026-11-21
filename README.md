@@ -276,9 +276,11 @@ Requirements: Python 3.11, [uv](https://docs.astral.sh/uv/).
 ```bash
 git clone <repo-url>
 cd regression-passenger
-uv sync                     # installs the locked environment, including dev tools
-uv run pre-commit install   # enables lint/format checks on every local commit
+make setup   # environment (uv sync), git hooks (pre-commit) and the notebook filter
+make         # lists every shortcut
 ```
+
+Every `make` target is a shortcut for the `uv run ...` commands shown below; they can be run directly as well.
 
 ### Reproducing the data and metrics
 
@@ -292,7 +294,7 @@ uv run dvc metrics show
 
 ### Notebook setup (once per clone)
 
-Notebooks are committed without volatile editor metadata (kernel, Python version, execution counts), but with their outputs. This is done by an [nbstripout](https://github.com/kynan/nbstripout) git filter. The filter's definition is not versioned (git never runs commands from a cloned repository), so enable it once after cloning:
+Notebooks are committed without volatile editor metadata (kernel, Python version, execution counts), but with their outputs. This is done by an [nbstripout](https://github.com/kynan/nbstripout) git filter. The filter's definition is not versioned (git never runs commands from a cloned repository), so it is enabled once after cloning; `make setup` runs these commands:
 
 ```bash
 uv run nbstripout --install --attributes .gitattributes
@@ -304,10 +306,9 @@ git config diff.ipynb.textconv "$(git config --get diff.ipynb.textconv) --keep-o
 ### Tests and lint
 
 ```bash
-uv run pytest                                                   # unit tests (run in CI on every push)
-uv run pytest --cov=regression_passenger --cov-report=term-missing
-uv run ruff check .
-uv run ruff format --check .
+make test       # uv run pytest (run in CI on every push)
+make coverage   # uv run pytest --cov=regression_passenger --cov-report=term-missing
+make lint       # uv run ruff check . && uv run ruff format --check . (what CI runs)
 ```
 
 The tests use small hand-made tables, never the real data files, and import column lists, codes and thresholds from `schemas.py` instead of copying them. What they protect:
@@ -321,13 +322,13 @@ The tests use small hand-made tables, never the real data files, and import colu
 | Split (`splits.py`) | Each flight lands in exactly one part at the date boundaries |
 | Modeling | Comparison report, detrending, the tuning stopping rule, sensitivity, backtest folds and baseline, the test-evaluation guard |
 
-**Regression tests** cover every bug found during the project: business-key deduplication colliding rows whose key has a missing part (pandas treats `NaN == NaN` as equal), an empty airline operator passing as commercial, a negative zero flipping in the comparison report, a dirty run winning a tie, and feature columns out of contract order. Each was checked to fail on the old code. Data-loading `main` functions are covered by `dvc repro` and the contracts rather than unit tests. Coverage: 41% of `regression_passenger/`.
+**Regression tests** cover every bug found during the project: business-key deduplication colliding rows whose key has a missing part (pandas treats `NaN == NaN` as equal), an empty airline operator passing as commercial, a negative zero flipping in the comparison report, a dirty run winning a tie, and feature columns out of contract order. Each was checked to fail on the old code. Data-loading `main` functions are covered by `dvc repro` and the contracts rather than unit tests. Coverage: <COVERAGE>% of `regression_passenger/`.
 
 ## Project Organization
 
 ```
 ├── LICENSE                 <- MIT license
-├── Makefile                <- Convenience commands (being reviewed for uv compatibility)
+├── Makefile                <- Shortcuts: setup, lint, format, test, coverage, data, mlflow-ui
 ├── README.md               <- This file
 ├── pyproject.toml          <- Project metadata, dependencies (core + dev groups), tool config (ruff)
 ├── uv.lock                 <- Locked dependency versions (reproducible environment via uv)
