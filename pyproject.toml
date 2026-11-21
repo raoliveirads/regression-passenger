@@ -16,6 +16,7 @@ classifiers = [
     "License :: OSI Approved :: MIT License"
 ]
 dependencies = [
+    "fastapi>=0.162.4",
     "ipython",
     "jupyterlab",
     "loguru",
@@ -35,6 +36,7 @@ dependencies = [
     "shap>=0.51.0",
     "tqdm",
     "typer",
+    "uvicorn[standard]>=0.54.0",
 ]
 requires-python = "~=3.11.0"
 
@@ -54,6 +56,7 @@ force-sort-within-sections = true
 [dependency-groups]
 dev = [
     "dvc>=3.67.1",
+    "httpx>=0.28.1",
     "nbstripout>=0.9.1",
     "pre-commit>=4.6.2",
     "pytest>=9.1.1",
