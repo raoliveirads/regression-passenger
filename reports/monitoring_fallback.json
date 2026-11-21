@@ -1,0 +1,10 @@
+{
+  "flights": 332516,
+  "unseen_pair_flights": 450,
+  "unseen_model_mae": 56.56,
+  "unseen_baseline_mae": 49.27,
+  "overall_mae_model": 18.456,
+  "overall_mae_with_fallback": 18.446,
+  "difference_ci_low": -0.015,
+  "difference_ci_high": -0.005
+}
