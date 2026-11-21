@@ -168,3 +168,44 @@ stages:
       hash: md5
       md5: b544c13373b3745fc25ed8a509495c7e
       size: 531
+  train_final:
+    cmd: python -m regression_passenger.modeling.train_final
+    deps:
+    - path: data/processed/splits
+      hash: md5
+      md5: 86a52038af86af653f354858aabf4c44.dir
+      size: 14070699
+      nfiles: 3
+    - path: regression_passenger/modeling/final_config.py
+      hash: md5
+      md5: 64e257e5fa7ef41ad709c9bf70ac6dbf
+      size: 2208
+    - path: regression_passenger/modeling/pipelines.py
+      hash: md5
+      md5: 282da71fb0933fb5925a7d1538b2ca28
+      size: 10911
+    - path: regression_passenger/modeling/train_final.py
+      hash: md5
+      md5: a6259b71808bb8d980bcf69d1fbf6fcf
+      size: 3004
+    params:
+      params.yaml:
+        final_model:
+          hyperparameters:
+            max_leaf_nodes: 138
+            learning_rate: 0.0343
+            max_iter: 600
+            min_samples_leaf: 150
+            l2_regularization: 0.000171
+          exclude:
+          - seats
+          - days_since_start
+    outs:
+    - path: models/final_model.skops
+      hash: md5
+      md5: 47338de918a1acdfcf2935237e0a5063
+      size: 15814805
+    - path: reports/final_model.json
+      hash: md5
+      md5: ce62a60c20815495689944ae88f39777
+      size: 152

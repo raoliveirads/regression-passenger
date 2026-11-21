@@ -62,3 +62,17 @@ stages:
     metrics:
     - reports/feature_relevance.json:
         cache: false
+  train_final:
+    cmd: python -m regression_passenger.modeling.train_final
+    deps:
+    - data/processed/splits
+    - regression_passenger/modeling/final_config.py
+    - regression_passenger/modeling/pipelines.py
+    - regression_passenger/modeling/train_final.py
+    params:
+    - final_model
+    outs:
+    - models/final_model.skops
+    metrics:
+    - reports/final_model.json:
+        cache: false
