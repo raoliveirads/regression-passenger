@@ -1,87 +1,36 @@
-#################################################################################
-# GLOBALS                                                                       #
-#################################################################################
-
-PROJECT_NAME = passenger-forecast
-PYTHON_VERSION = 3.11
-PYTHON_INTERPRETER = python
-
-#################################################################################
-# COMMANDS                                                                      #
-#################################################################################
-
-
-## Install Python dependencies
-.PHONY: requirements
-requirements:
-	uv sync
-	
-
-
-
-## Delete all compiled Python files
-.PHONY: clean
-clean:
-	find . -type f -name "*.py[co]" -delete
-	find . -type d -name "__pycache__" -delete
-
-
-## Lint using ruff (use `make format` to do formatting)
-.PHONY: lint
-lint:
-	ruff format --check
-	ruff check
-
-## Format source code with ruff
-.PHONY: format
-format:
-	ruff check --fix
-	ruff format
-
-
-
-## Run tests
-.PHONY: test
-test:
-	python -m pytest tests
-
-
-## Set up Python interpreter environment
-.PHONY: create_environment
-create_environment:
-	uv venv --python $(PYTHON_VERSION)
-	@echo ">>> New uv virtual environment created. Activate with:"
-	@echo ">>> Windows: .\\\\.venv\\\\Scripts\\\\activate"
-	@echo ">>> Unix/macOS: source ./.venv/bin/activate"
-
-
-
-
-#################################################################################
-# PROJECT RULES                                                                 #
-#################################################################################
-
-
-## Make dataset
-.PHONY: data
-data: requirements
-	$(PYTHON_INTERPRETER) regression_passenger/dataset.py
-
-
-#################################################################################
-# Self Documenting Commands                                                     #
-#################################################################################
+# Shortcuts for the commands documented in the README. Every target runs
+# through uv, so it uses the locked environment (uv.lock).
 
 .DEFAULT_GOAL := help
+.PHONY: help setup lint format test coverage data mlflow-ui
 
-define PRINT_HELP_PYSCRIPT
-import re, sys; \
-lines = '\n'.join([line for line in sys.stdin]); \
-matches = re.findall(r'\n## (.*)\n[\s\S]+?\n([a-zA-Z_-]+):', lines); \
-print('Available rules:\n'); \
-print('\n'.join(['{:25}{}'.format(*reversed(match)) for match in matches]))
-endef
-export PRINT_HELP_PYSCRIPT
+help: ## List the available commands
+	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-12s %s\n", $$1, $$2}'
 
-help:
-	@$(PYTHON_INTERPRETER) -c "${PRINT_HELP_PYSCRIPT}" < $(MAKEFILE_LIST)
+setup: ## Install the environment, git hooks and the notebook filter (once per clone)
+	uv sync
+	uv run pre-commit install
+	uv run nbstripout --install --attributes .gitattributes
+	git config filter.nbstripout.extrakeys "metadata.kernelspec metadata.language_info metadata.vscode"
+	git config filter.nbstripout.clean "$$(git config --get filter.nbstripout.clean) --keep-output"
+	git config diff.ipynb.textconv "$$(git config --get diff.ipynb.textconv) --keep-output"
+
+lint: ## Check lint and formatting (what CI runs)
+	uv run ruff check .
+	uv run ruff format --check .
+
+format: ## Fix lint issues that are safe to fix, then format
+	uv run ruff check --fix .
+	uv run ruff format .
+
+test: ## Run the unit tests
+	uv run pytest -q
+
+coverage: ## Run the unit tests with a coverage report
+	uv run pytest -q --cov=regression_passenger --cov-report=term-missing
+
+data: ## Rebuild the data pipeline stages whose inputs changed
+	uv run dvc repro
+
+mlflow-ui: ## Open the MLflow UI on port 5001 (5000 is taken by AirPlay on macOS)
+	uv run mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001
