@@ -24,7 +24,8 @@ import pandas as pd
 import typer
 
 from regression_passenger.config import PROCESSED_DATA_DIR, PROJ_ROOT, REPORTS_DIR
-from regression_passenger.modeling.backtest import CHAMPION, median_baseline
+from regression_passenger.modeling.backtest import median_baseline
+from regression_passenger.modeling.final_config import load_final_config
 from regression_passenger.modeling.pipelines import (
     CATEGORICAL,
     INPUT_COLUMNS,
@@ -42,8 +43,8 @@ from regression_passenger.schemas import TARGET_COLUMN
 
 app = typer.Typer()
 
-# Backtest decision (Phase 10, step 1b): no trend feature.
-FINAL_PARAMS = {**CHAMPION, "exclude": ("seats", "days_since_start")}
+# The final model as configured in params.yaml.
+FINAL_PARAMS = load_final_config().builder_kwargs()
 PREREGISTRATION = REPORTS_DIR / "test_preregistration.md"
 RESULTS = REPORTS_DIR / "test_results.json"
 ROUTE_AIRCRAFT = ["origin_airport", "airline", "aircraft_type"]

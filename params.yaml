@@ -1,0 +1,15 @@
+# Final model configuration: one place, read by the training code and by DVC.
+final_model:
+  # Tuned with Optuna in Phase 8 (20 trials, stopped by the noise-aware rule).
+  hyperparameters:
+    max_leaf_nodes: 138
+    learning_rate: 0.0343
+    max_iter: 600
+    min_samples_leaf: 150
+    l2_regularization: 0.000171
+  # Input columns the final model does not use:
+  # - seats: worse on validation (improvement cycle, PR #40);
+  # - days_since_start: freezes the level at the end of training (backtest, PR #42).
+  exclude:
+    - seats
+    - days_since_start
