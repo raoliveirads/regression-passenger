@@ -209,3 +209,65 @@ stages:
       hash: md5
       md5: ce62a60c20815495689944ae88f39777
       size: 152
+  monitor:
+    cmd: python -m regression_passenger.modeling.monitor
+    deps:
+    - path: data/external/aircraft_capacity.csv
+      hash: md5
+      md5: 70dd421ece05e32793aad48ba8efb5f2
+      size: 1615
+    - path: data/monitoring/raw
+      hash: md5
+      md5: 7544e7de4669f4ed2cf6a85893b35d59.dir
+      size: 171903925
+      nfiles: 5
+    - path: data/processed/splits
+      hash: md5
+      md5: 86a52038af86af653f354858aabf4c44.dir
+      size: 14070699
+      nfiles: 3
+    - path: models/final_model.skops
+      hash: md5
+      md5: 47338de918a1acdfcf2935237e0a5063
+      size: 15814805
+    - path: regression_passenger/dataset.py
+      hash: md5
+      md5: 69854e3d2540a267d04a8834e59a4fb1
+      size: 9835
+    - path: regression_passenger/features.py
+      hash: md5
+      md5: acf0784ec221abc6a5be4b08393b705d
+      size: 6208
+    - path: regression_passenger/modeling/backtest.py
+      hash: md5
+      md5: 0e0a3e200bd8e992b95897cffc11a81d
+      size: 7422
+    - path: regression_passenger/modeling/monitor.py
+      hash: md5
+      md5: b6f58a8ee08bfe805dfaf2301dba399f
+      size: 10204
+    - path: regression_passenger/modeling/significance.py
+      hash: md5
+      md5: 22d1491a5b8c61be534693117a42a1a7
+      size: 4126
+    - path: regression_passenger/processing.py
+      hash: md5
+      md5: 641f740c002b9c79f4bf5bb221de5895
+      size: 4899
+    outs:
+    - path: reports/monitoring.csv
+      hash: md5
+      md5: 7e618e50c5d850c737237f24f29c60f2
+      size: 504
+    - path: reports/monitoring_drift.csv
+      hash: md5
+      md5: d1ddb2d7f9b9a0d9e8353ee349fb8c26
+      size: 381
+    - path: reports/monitoring_fallback.json
+      hash: md5
+      md5: 2c02008e9f2a2182261ea373afe4de3e
+      size: 248
+    - path: reports/monitoring_quality.csv
+      hash: md5
+      md5: 2b67b6b53d057dad8b03f37446a59edb
+      size: 332
