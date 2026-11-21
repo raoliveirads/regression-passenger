@@ -76,3 +76,26 @@ stages:
     metrics:
     - reports/final_model.json:
         cache: false
+  monitor:
+    cmd: python -m regression_passenger.modeling.monitor
+    deps:
+    - data/external/aircraft_capacity.csv
+    - data/monitoring/raw
+    - data/processed/splits
+    - models/final_model.skops
+    - regression_passenger/dataset.py
+    - regression_passenger/features.py
+    - regression_passenger/modeling/backtest.py
+    - regression_passenger/modeling/monitor.py
+    - regression_passenger/modeling/significance.py
+    - regression_passenger/processing.py
+    outs:
+    - reports/monitoring.csv:
+        cache: false
+    - reports/monitoring_drift.csv:
+        cache: false
+    - reports/monitoring_quality.csv:
+        cache: false
+    metrics:
+    - reports/monitoring_fallback.json:
+        cache: false
