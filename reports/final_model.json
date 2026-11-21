@@ -1,0 +1,7 @@
+{
+  "training_flights": 1554272,
+  "first_day": "2023-12-31",
+  "last_day": "2026-01-01",
+  "train_mae": 17.379,
+  "prediction_checksum": 223035133.4
+}
