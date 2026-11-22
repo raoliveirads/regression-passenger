@@ -48,6 +48,8 @@ class PredictionRequest(BaseModel):
 
 class PredictionResponse(BaseModel):
     predicted_passengers: list[float]
+    # "baseline" for a route + aircraft pair the model never saw (the fallback).
+    sources: list[Literal["model", "baseline"]]
     model_version: str
 
 
