@@ -14,6 +14,12 @@ not promoted):
    different model: it needs its own backtest and significance test before
    it can be promoted, and its params.yaml change then goes with that
    evidence.
+
+Each version also carries the baseline table of its training data (logged
+as the artifact fallback/baseline.json), which the API serves for route +
+aircraft pairs the model never saw. The fallback was adopted by the
+pre-registered rule of the 2026 monitoring, not by a configuration change.
+
 Retraining the same configuration on newer data (Phase 12) passes this
 criterion; Phase 12 adds the comparison against the current champion on the
 most recent flights.
@@ -33,7 +39,7 @@ from regression_passenger.config import MLFLOW_TRACKING_URI, PROCESSED_DATA_DIR
 from regression_passenger.modeling.final_config import FinalModelConfig, load_final_config
 from regression_passenger.modeling.pipelines import CATEGORICAL, INPUT_COLUMNS, TRUSTED_TYPES
 from regression_passenger.modeling.tracking import EXPERIMENT_NAME, git_state, start_run
-from regression_passenger.modeling.train_final import METRICS_PATH, MODEL_PATH
+from regression_passenger.modeling.train_final import BASELINE_PATH, METRICS_PATH, MODEL_PATH
 
 app = typer.Typer()
 
@@ -92,6 +98,7 @@ def main(splits_dir: Path = PROCESSED_DATA_DIR / "splits") -> None:
             {key: summary[key] for key in ("first_day", "last_day", "training_flights")}
         )
         mlflow.log_metrics({key: summary[key] for key in ("train_mae", "prediction_checksum")})
+        mlflow.log_artifact(str(BASELINE_PATH), artifact_path="fallback")
         info = mlflow.sklearn.log_model(
             model,
             name="model",

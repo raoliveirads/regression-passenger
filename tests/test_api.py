@@ -31,10 +31,18 @@ FLIGHT = {
 }
 
 
+# The baseline table of the stand-in model's "training data": one known pair.
+TABLE = {
+    "route_aircraft": {"SBGR|TAM|A320": 150.0},
+    "aircraft": {"A320": 140.0, "B738": 160.0},
+    "global": 138.0,
+}
+
+
 @pytest.fixture
 def client(monkeypatch):
     model = RecordingModel()
-    monkeypatch.setattr(api, "load_model", lambda uri: (model, "7"))
+    monkeypatch.setattr(api, "load_model", lambda uri: (model, "7", TABLE))
     with TestClient(api.app) as test_client:
         yield test_client, model
 
@@ -48,7 +56,11 @@ def test_predict_builds_the_training_features(client):
     test_client, model = client
     response = test_client.post("/predict", json={"flights": [FLIGHT, FLIGHT]})
     assert response.status_code == 200
-    assert response.json() == {"predicted_passengers": [100.0, 100.0], "model_version": "7"}
+    assert response.json() == {
+        "predicted_passengers": [100.0, 100.0],
+        "sources": ["model", "model"],
+        "model_version": "7",
+    }
     features = model.features.iloc[0]
     assert list(model.features.columns) == INPUT_COLUMNS
     assert features["aircraft_type"] == "A320"
@@ -79,3 +91,12 @@ def test_empty_and_oversized_requests_are_rejected(client):
     assert test_client.post("/predict", json={"flights": []}).status_code == 422
     too_many = {"flights": [FLIGHT] * 1001}
     assert test_client.post("/predict", json=too_many).status_code == 422
+
+
+def test_unseen_route_aircraft_pair_gets_the_baseline(client):
+    test_client, _ = client
+    new_pair = {**FLIGHT, "origin_airport": "SBSP", "airline": "GLO", "aircraft_type": "B738"}
+    response = test_client.post("/predict", json={"flights": [FLIGHT, new_pair]}).json()
+    # Known pair: the model (100). New pair: the B738 median from the table (160).
+    assert response["predicted_passengers"] == [100.0, 160.0]
+    assert response["sources"] == ["model", "baseline"]
