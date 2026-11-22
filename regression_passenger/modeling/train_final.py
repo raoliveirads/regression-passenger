@@ -2,10 +2,14 @@
 
 The configuration comes from params.yaml (Phase 11, step 2), declared as a DVC
 parameter: a change in a hyperparameter, in this code or in the data reruns
-the stage. Training data is train + valid + test. The test period was
-evaluated once (Phase 10); for deployment its flights are training data like
-any other, the same way each backtest fold trained on every quarter before
-the one it predicted.
+the stage. Training data is train + valid + test, plus the recent months in
+data/monitoring/raw. The test period was evaluated once (Phase 10); for
+deployment its flights are training data like any other, the same way each
+backtest fold trained on every quarter before the one it predicted. The
+recent months were added after the champion vs. challenger comparison
+(PR #56) adopted retraining: this is the procedure it evaluated (the same
+configuration, the splits plus the recent months prepared by
+recent.load_recent_flights), now with every recent month.
 
 Next to the model, the baseline table of the same flights is saved: the
 fallback for route + aircraft pairs the model never saw (modeling/fallback.py).
@@ -26,12 +30,22 @@ import pandas as pd
 import skops.io as sio
 import typer
 
-from regression_passenger.config import MODELS_DIR, PROCESSED_DATA_DIR, REPORTS_DIR
-from regression_passenger.features import TREND_ORIGIN
+from regression_passenger.config import (
+    EXTERNAL_DATA_DIR,
+    MODELS_DIR,
+    PROCESSED_DATA_DIR,
+    REPORTS_DIR,
+)
+from regression_passenger.features import TREND_ORIGIN, load_capacity
 from regression_passenger.modeling.fallback import fit_baseline_table, save_table
 from regression_passenger.modeling.final_config import load_final_config
 from regression_passenger.modeling.pipelines import INPUT_COLUMNS, build_gradient_boosting
-from regression_passenger.schemas import TARGET_COLUMN
+from regression_passenger.modeling.recent import (
+    MONITORING_RAW_DIR,
+    duplicate_keys,
+    load_recent_flights,
+)
+from regression_passenger.schemas import PROCESSED_KEY_COLUMNS, TARGET_COLUMN
 
 app = typer.Typer()
 
@@ -44,17 +58,22 @@ PARTS = ("train", "valid", "test")
 @app.command()
 def main(
     splits_dir: Path = PROCESSED_DATA_DIR / "splits",
+    recent_dir: Path = MONITORING_RAW_DIR,
+    capacity_path: Path = EXTERNAL_DATA_DIR / "aircraft_capacity.csv",
     model_path: Path = MODEL_PATH,
     baseline_path: Path = BASELINE_PATH,
     metrics_path: Path = METRICS_PATH,
 ) -> None:
-    """Fit the configured model and the baseline table on all splits; write both and a summary."""
+    """Fit the model and the baseline table on every flight; write both and a summary."""
     config = load_final_config()
-    columns = [*INPUT_COLUMNS, TARGET_COLUMN]
-    flights = pd.concat(
+    # The key columns are read only to check for flights present twice.
+    columns = list(dict.fromkeys([*INPUT_COLUMNS, TARGET_COLUMN, *PROCESSED_KEY_COLUMNS]))
+    history = pd.concat(
         [pd.read_parquet(splits_dir / f"{part}.parquet", columns=columns) for part in PARTS],
         ignore_index=True,
     )
+    recent = load_recent_flights(recent_dir, load_capacity(capacity_path))[columns]
+    flights = pd.concat([history, recent], ignore_index=True)
 
     model = build_gradient_boosting(**config.builder_kwargs())
     model.fit(flights[INPUT_COLUMNS], flights[TARGET_COLUMN])
@@ -63,6 +82,9 @@ def main(
     days = flights["days_since_start"]
     summary = {
         "training_flights": len(flights),
+        "split_flights": len(history),
+        "recent_flights": len(recent),
+        "duplicate_key_flights": duplicate_keys(flights),
         "first_day": f"{TREND_ORIGIN + pd.Timedelta(days=int(days.min())):%Y-%m-%d}",
         "last_day": f"{TREND_ORIGIN + pd.Timedelta(days=int(days.max())):%Y-%m-%d}",
         # In-sample error: a fingerprint of the fit, not a performance estimate

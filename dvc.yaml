@@ -70,6 +70,13 @@ stages:
     - regression_passenger/modeling/final_config.py
     - regression_passenger/modeling/pipelines.py
     - regression_passenger/modeling/train_final.py
+    - regression_passenger/modeling/recent.py
+    - regression_passenger/dataset.py
+    - regression_passenger/processing.py
+    - regression_passenger/features.py
+    - regression_passenger/schemas.py
+    - data/external/aircraft_capacity.csv
+    - data/monitoring/raw
     params:
     - final_model
     outs:
@@ -101,6 +108,7 @@ stages:
     metrics:
     - reports/monitoring_fallback.json:
         cache: false
+    frozen: true
   challenger:
     cmd: python -m regression_passenger.modeling.challenger
     deps:
@@ -121,3 +129,4 @@ stages:
     metrics:
     - reports/challenger.json:
         cache: false
+    frozen: true
