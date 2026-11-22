@@ -24,14 +24,13 @@ from fastapi import FastAPI, Request
 from loguru import logger
 import mlflow
 from mlflow import MlflowClient
-import numpy as np
 
 from regression_passenger.config import EXTERNAL_DATA_DIR, MLFLOW_TRACKING_URI
 from regression_passenger.features import load_capacity
 from regression_passenger.modeling.fallback import (
     FALLBACK_ARTIFACT,
-    baseline_predict,
     load_table,
+    predict_with_fallback,
 )
 from regression_passenger.serving import (
     PredictionRequest,
@@ -93,9 +92,9 @@ def health(request: Request) -> dict[str, str]:
 def predict(payload: PredictionRequest, request: Request) -> PredictionResponse:
     started = time.perf_counter()
     features = to_model_input(payload.flights, request.app.state.capacity)
-    from_model = request.app.state.model.predict(features)
-    from_baseline, unseen = baseline_predict(request.app.state.baseline, features)
-    predicted = np.where(unseen, from_baseline, from_model)
+    predicted, unseen = predict_with_fallback(
+        request.app.state.model, request.app.state.baseline, features
+    )
     latency_ms = round((time.perf_counter() - started) * 1000, 1)
     flights, fallbacks = len(payload.flights), int(unseen.sum())
     # bind: the same values as separate fields in the JSON logs.

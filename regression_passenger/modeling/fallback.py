@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from regression_passenger.modeling.pipelines import INPUT_COLUMNS
 from regression_passenger.schemas import TARGET_COLUMN
 
 ROUTE_AIRCRAFT = ["origin_airport", "airline", "aircraft_type"]
@@ -60,3 +61,12 @@ def save_table(table: dict, path: Path) -> None:
 
 def load_table(path: Path) -> dict:
     return json.loads(Path(path).read_text())
+
+
+def predict_with_fallback(
+    model, table: dict, flights: pd.DataFrame
+) -> tuple[np.ndarray, np.ndarray]:
+    """What the API serves: the model, and the baseline where the pair is not in the table."""
+    baseline, unseen = baseline_predict(table, flights)
+    predicted = np.where(unseen, baseline, model.predict(flights[INPUT_COLUMNS]))
+    return predicted, unseen

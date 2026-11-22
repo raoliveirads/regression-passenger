@@ -178,8 +178,8 @@ stages:
       nfiles: 3
     - path: regression_passenger/modeling/fallback.py
       hash: md5
-      md5: b79942a173e84fd32c39d3c5320d05d4
-      size: 2499
+      md5: 03ef414795d1573a109f9a39abc3ad71
+      size: 2615
     - path: regression_passenger/modeling/final_config.py
       hash: md5
       md5: 64e257e5fa7ef41ad709c9bf70ac6dbf
@@ -211,7 +211,7 @@ stages:
       size: 33561
     - path: models/final_model.skops
       hash: md5
-      md5: f49ad4e53a7814dd9635eeec9f91b386
+      md5: 2a64e05f8794460d1e784a62539abdfc
       size: 15814805
     - path: reports/final_model.json
       hash: md5
@@ -236,7 +236,7 @@ stages:
       nfiles: 3
     - path: models/final_model.skops
       hash: md5
-      md5: f49ad4e53a7814dd9635eeec9f91b386
+      md5: 2a64e05f8794460d1e784a62539abdfc
       size: 15814805
     - path: regression_passenger/dataset.py
       hash: md5
