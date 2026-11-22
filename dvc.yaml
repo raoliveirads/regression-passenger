@@ -101,3 +101,23 @@ stages:
     metrics:
     - reports/monitoring_fallback.json:
         cache: false
+  challenger:
+    cmd: python -m regression_passenger.modeling.challenger
+    deps:
+    - data/external/aircraft_capacity.csv
+    - data/monitoring/raw
+    - data/processed/splits
+    - models/baseline.json
+    - models/final_model.skops
+    - regression_passenger/dataset.py
+    - regression_passenger/features.py
+    - regression_passenger/modeling/challenger.py
+    - regression_passenger/modeling/fallback.py
+    - regression_passenger/modeling/monitor.py
+    - regression_passenger/modeling/pipelines.py
+    - regression_passenger/processing.py
+    params:
+    - final_model
+    metrics:
+    - reports/challenger.json:
+        cache: false

@@ -1,0 +1,53 @@
+{
+  "cutoff": "2026-03-01",
+  "challenger_training_flights": 1688161,
+  "added_recent_flights": 133889,
+  "pooled": {
+    "flights": 198627,
+    "champion_mae": 18.952,
+    "challenger_mae": 18.789,
+    "difference": -0.162,
+    "difference_ci_low": -0.189,
+    "difference_ci_high": -0.137,
+    "champion_median_bias": -0.61,
+    "challenger_median_bias": -0.55,
+    "champion_unseen_pair_flights": 300,
+    "challenger_unseen_pair_flights": 106
+  },
+  "months": [
+    {
+      "month": "2026-03",
+      "flights": 68832,
+      "champion_mae": 17.988,
+      "challenger_mae": 17.695,
+      "difference": -0.294,
+      "difference_ci_low": -0.326,
+      "difference_ci_high": -0.259,
+      "champion_median_bias": -0.04,
+      "challenger_median_bias": 0.04
+    },
+    {
+      "month": "2026-04",
+      "flights": 64118,
+      "champion_mae": 20.162,
+      "challenger_mae": 20.064,
+      "difference": -0.098,
+      "difference_ci_low": -0.126,
+      "difference_ci_high": -0.069,
+      "champion_median_bias": -1.51,
+      "challenger_median_bias": -1.53
+    },
+    {
+      "month": "2026-05",
+      "flights": 65677,
+      "champion_mae": 18.779,
+      "challenger_mae": 18.692,
+      "difference": -0.088,
+      "difference_ci_low": -0.112,
+      "difference_ci_high": -0.065,
+      "champion_median_bias": -0.41,
+      "challenger_median_bias": -0.3
+    }
+  ],
+  "adopt_retraining": true
+}
