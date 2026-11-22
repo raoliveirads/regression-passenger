@@ -1,0 +1,9 @@
+# Only what the image needs goes into the build context: the code, the lock
+# files, the capacity table and the exported model.
+*
+!pyproject.toml
+!uv.lock
+!regression_passenger/
+!data/external/aircraft_capacity.csv
+!build/serving/
+**/__pycache__

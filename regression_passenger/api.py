@@ -28,7 +28,11 @@ import numpy as np
 
 from regression_passenger.config import EXTERNAL_DATA_DIR, MLFLOW_TRACKING_URI
 from regression_passenger.features import load_capacity
-from regression_passenger.modeling.fallback import baseline_predict, load_table
+from regression_passenger.modeling.fallback import (
+    FALLBACK_ARTIFACT,
+    baseline_predict,
+    load_table,
+)
 from regression_passenger.serving import (
     PredictionRequest,
     PredictionResponse,
@@ -39,14 +43,17 @@ MODEL_URI = os.getenv("MODEL_URI", "models:/passenger-forecast@champion")
 # Human-readable logs by default; LOG_JSON=true for one JSON object per line,
 # which log platforms parse into fields.
 LOG_JSON = os.getenv("LOG_JSON", "false").lower() == "true"
-# Logged with each registered version by register.py.
-FALLBACK_ARTIFACT = "fallback/baseline.json"
+
+
+def read_model(uri: str) -> object:
+    """The fitted pipeline at a registry URI or in a local MLflow model folder."""
+    mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
+    return mlflow.sklearn.load_model(uri)
 
 
 def load_model(uri: str) -> tuple[object, str, dict]:
     """The model, a label of its version, and the baseline table of its training data."""
-    mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
-    model = mlflow.sklearn.load_model(uri)
+    model = read_model(uri)
     if uri.startswith("models:/") and "@" in uri:
         name, alias = uri.removeprefix("models:/").split("@")
         version = MlflowClient().get_model_version_by_alias(name, alias)
@@ -54,8 +61,13 @@ def load_model(uri: str) -> tuple[object, str, dict]:
             run_id=version.run_id, artifact_path=FALLBACK_ARTIFACT
         )
         return model, str(version.version), load_table(table)
-    # A local model folder (the Docker image): the table is saved next to it.
-    return model, uri, load_table(Path(uri).parent / "baseline.json")
+    # A local folder exported by export_model.py (the Docker image).
+    folder = Path(uri).parent
+    return (
+        model,
+        (folder / "version.txt").read_text().strip(),
+        load_table(folder / "baseline.json"),
+    )
 
 
 @asynccontextmanager

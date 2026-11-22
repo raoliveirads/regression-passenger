@@ -27,3 +27,11 @@ jobs:
 
       - name: Run tests
         run: uv run pytest
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build the API image without a model (stage app)
+        run: docker build --target app -t passenger-forecast-api:ci .
+      - name: The API code imports with the production dependencies
+        run: docker run --rm passenger-forecast-api:ci python -c "import regression_passenger.api"

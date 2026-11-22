@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from regression_passenger import api
+from regression_passenger.modeling.fallback import save_table
 from regression_passenger.modeling.pipelines import INPUT_COLUMNS
 
 
@@ -100,3 +101,13 @@ def test_unseen_route_aircraft_pair_gets_the_baseline(client):
     # Known pair: the model (100). New pair: the B738 median from the table (160).
     assert response["predicted_passengers"] == [100.0, 160.0]
     assert response["sources"] == ["model", "baseline"]
+
+
+def test_exported_folder_carries_its_version_and_table(tmp_path, monkeypatch):
+    # The layout written by export_model.py, as copied into the Docker image.
+    (tmp_path / "model").mkdir()
+    (tmp_path / "version.txt").write_text("2\n")
+    save_table(TABLE, tmp_path / "baseline.json")
+    monkeypatch.setattr(api, "read_model", lambda uri: RecordingModel())
+    _, version, table = api.load_model(str(tmp_path / "model"))
+    assert (version, table) == ("2", TABLE)

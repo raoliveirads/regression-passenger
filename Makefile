@@ -2,7 +2,7 @@
 # through uv, so it uses the locked environment (uv.lock).
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test coverage data mlflow-ui
+.PHONY: help setup lint format test coverage data mlflow-ui api export-model docker-build docker-run
 
 help: ## List the available commands
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -34,3 +34,15 @@ data: ## Rebuild the data pipeline stages whose inputs changed
 
 mlflow-ui: ## Open the MLflow UI on port 5001 (5000 is taken by AirPlay on macOS)
 	uv run mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001
+
+api: ## Run the prediction API locally on port 8000 (serves @champion)
+	uv run uvicorn regression_passenger.api:app --port 8000
+
+export-model: ## Copy the @champion model and its baseline table to build/serving
+	uv run python -m regression_passenger.modeling.export_model
+
+docker-build: export-model ## Build the API image with the exported champion
+	docker build --target serving -t passenger-forecast-api .
+
+docker-run: ## Run the API image on port 8000
+	docker run --rm -p 8000:8000 --name passenger-forecast-api passenger-forecast-api
