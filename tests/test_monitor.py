@@ -11,7 +11,8 @@ import pytest
 
 from regression_passenger import dataset, features, processing
 from regression_passenger.dataset import read_raw_month
-from regression_passenger.modeling.monitor import prepare_month, psi
+from regression_passenger.modeling.monitor import psi
+from regression_passenger.modeling.recent import prepare_month
 from regression_passenger.schemas import EXPECTED_COLUMNS, GENERAL_AVIATION_OPERATOR
 
 CAPACITY = "aircraft_type,max_seats,ceiling_seats,model\nA320,188,188,A320\nB738,189,189,737-800\n"

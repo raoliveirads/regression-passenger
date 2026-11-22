@@ -29,7 +29,6 @@ from regression_passenger.config import (
     PROCESSED_DATA_DIR,
     REPORTS_DIR,
 )
-from regression_passenger.dataset import read_raw_month, validate_schema
 from regression_passenger.features import load_capacity
 from regression_passenger.modeling.fallback import (
     fit_baseline_table,
@@ -37,17 +36,13 @@ from regression_passenger.modeling.fallback import (
     predict_with_fallback,
 )
 from regression_passenger.modeling.final_config import load_final_config
-from regression_passenger.modeling.monitor import (
-    MONITORING_RAW_DIR,
-    difference_interval,
-    mae,
-    prepare_month,
-)
+from regression_passenger.modeling.monitor import difference_interval, mae
 from regression_passenger.modeling.pipelines import (
     INPUT_COLUMNS,
     TRUSTED_TYPES,
     build_gradient_boosting,
 )
+from regression_passenger.modeling.recent import MONITORING_RAW_DIR, load_recent_flights
 from regression_passenger.modeling.train_final import BASELINE_PATH, MODEL_PATH, PARTS
 from regression_passenger.schemas import SCHEDULED_DEPARTURE_COLUMN, TARGET_COLUMN
 
@@ -57,19 +52,6 @@ app = typer.Typer()
 # from it on are the evaluation period of both models.
 CUTOFF = pd.Timestamp("2026-03-01")
 COLUMNS = [*INPUT_COLUMNS, TARGET_COLUMN, SCHEDULED_DEPARTURE_COLUMN]
-
-
-def load_monitoring_flights(raw_dir: Path, capacity: pd.DataFrame) -> pd.DataFrame:
-    """Every monitoring month, prepared exactly as the monitoring stage prepares it."""
-    months = []
-    for path in sorted(raw_dir.glob("Movimentacoes_Aeroportuarias_*.csv")):
-        raw = read_raw_month(path)
-        issues = validate_schema(raw, source=path.name)
-        if issues:
-            raise ValueError(f"Schema check failed: {issues}")
-        flights, _ = prepare_month(raw, capacity)
-        months.append(flights[COLUMNS])
-    return pd.concat(months, ignore_index=True)
 
 
 def split_at(flights: pd.DataFrame, cutoff: pd.Timestamp) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -115,7 +97,7 @@ def main(
         [pd.read_parquet(splits_dir / f"{part}.parquet", columns=COLUMNS) for part in PARTS],
         ignore_index=True,
     )
-    recent, holdout = split_at(load_monitoring_flights(raw_dir, capacity), CUTOFF)
+    recent, holdout = split_at(load_recent_flights(raw_dir, capacity)[COLUMNS], CUTOFF)
     training = pd.concat([history, recent], ignore_index=True)
 
     champion = sio.load(model_path, trusted=TRUSTED_TYPES)
