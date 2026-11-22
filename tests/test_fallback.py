@@ -6,8 +6,10 @@ from regression_passenger.modeling.fallback import (
     baseline_predict,
     fit_baseline_table,
     load_table,
+    predict_with_fallback,
     save_table,
 )
+from regression_passenger.modeling.pipelines import INPUT_COLUMNS
 from regression_passenger.schemas import TARGET_COLUMN
 
 TRAIN = pd.DataFrame(
@@ -43,3 +45,18 @@ def test_table_survives_a_round_trip_through_json(tmp_path):
     table = fit_baseline_table(TRAIN)
     save_table(table, tmp_path / "baseline.json")
     assert load_table(tmp_path / "baseline.json") == table
+
+
+class ConstantModel:
+    def predict(self, flights):
+        return np.full(len(flights), 999.0)
+
+
+def test_served_prediction_uses_the_baseline_only_for_unseen_pairs():
+    table = fit_baseline_table(TRAIN)
+    flights = FLIGHTS.assign(**{name: 0 for name in INPUT_COLUMNS if name not in FLIGHTS})
+    predicted, unseen = predict_with_fallback(ConstantModel(), table, flights)
+    baseline, _ = baseline_predict(table, flights)
+    # The model for the seen pair; the baseline (aircraft, then global) for the others.
+    assert predicted.tolist() == [999.0, baseline[1], baseline[2]]
+    assert unseen.tolist() == [False, True, True]

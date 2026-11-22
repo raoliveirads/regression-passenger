@@ -178,8 +178,8 @@ stages:
       nfiles: 3
     - path: regression_passenger/modeling/fallback.py
       hash: md5
-      md5: b79942a173e84fd32c39d3c5320d05d4
-      size: 2499
+      md5: dd1c6fa0c42988a8175f2d5436ca2aef
+      size: 3054
     - path: regression_passenger/modeling/final_config.py
       hash: md5
       md5: 64e257e5fa7ef41ad709c9bf70ac6dbf
@@ -211,7 +211,7 @@ stages:
       size: 33561
     - path: models/final_model.skops
       hash: md5
-      md5: f49ad4e53a7814dd9635eeec9f91b386
+      md5: 81283cbd8a278b69111987a6963210b2
       size: 15814805
     - path: reports/final_model.json
       hash: md5
@@ -236,7 +236,7 @@ stages:
       nfiles: 3
     - path: models/final_model.skops
       hash: md5
-      md5: f49ad4e53a7814dd9635eeec9f91b386
+      md5: 81283cbd8a278b69111987a6963210b2
       size: 15814805
     - path: regression_passenger/dataset.py
       hash: md5
@@ -279,3 +279,73 @@ stages:
       hash: md5
       md5: 2b67b6b53d057dad8b03f37446a59edb
       size: 332
+  challenger:
+    cmd: python -m regression_passenger.modeling.challenger
+    deps:
+    - path: data/external/aircraft_capacity.csv
+      hash: md5
+      md5: 70dd421ece05e32793aad48ba8efb5f2
+      size: 1615
+    - path: data/monitoring/raw
+      hash: md5
+      md5: 7544e7de4669f4ed2cf6a85893b35d59.dir
+      size: 171903925
+      nfiles: 5
+    - path: data/processed/splits
+      hash: md5
+      md5: 86a52038af86af653f354858aabf4c44.dir
+      size: 14070699
+      nfiles: 3
+    - path: models/baseline.json
+      hash: md5
+      md5: bc9159005b95837712ef6bb6be0d334c
+      size: 33561
+    - path: models/final_model.skops
+      hash: md5
+      md5: 81283cbd8a278b69111987a6963210b2
+      size: 15814805
+    - path: regression_passenger/dataset.py
+      hash: md5
+      md5: 69854e3d2540a267d04a8834e59a4fb1
+      size: 9835
+    - path: regression_passenger/features.py
+      hash: md5
+      md5: acf0784ec221abc6a5be4b08393b705d
+      size: 6208
+    - path: regression_passenger/modeling/challenger.py
+      hash: md5
+      md5: 44d22458efd22f98cb4e65d6a544d34f
+      size: 6779
+    - path: regression_passenger/modeling/fallback.py
+      hash: md5
+      md5: dd1c6fa0c42988a8175f2d5436ca2aef
+      size: 3054
+    - path: regression_passenger/modeling/monitor.py
+      hash: md5
+      md5: b6f58a8ee08bfe805dfaf2301dba399f
+      size: 10204
+    - path: regression_passenger/modeling/pipelines.py
+      hash: md5
+      md5: 282da71fb0933fb5925a7d1538b2ca28
+      size: 10911
+    - path: regression_passenger/processing.py
+      hash: md5
+      md5: 641f740c002b9c79f4bf5bb221de5895
+      size: 4899
+    params:
+      params.yaml:
+        final_model:
+          hyperparameters:
+            max_leaf_nodes: 138
+            learning_rate: 0.0343
+            max_iter: 600
+            min_samples_leaf: 150
+            l2_regularization: 0.000171
+          exclude:
+          - seats
+          - days_since_start
+    outs:
+    - path: reports/challenger.json
+      hash: md5
+      md5: 6d84e3ba9bc46630b07f430db4763e3c
+      size: 1394
