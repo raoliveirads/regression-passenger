@@ -26,47 +26,23 @@ import typer
 from regression_passenger.config import (
     EXTERNAL_DATA_DIR,
     PROCESSED_DATA_DIR,
-    PROJ_ROOT,
     REPORTS_DIR,
 )
-from regression_passenger.dataset import (
-    deduplicate_commercial,
-    filter_departures,
-    filter_passenger_service,
-    is_commercial,
-    read_raw_month,
-    validate_schema,
-)
-from regression_passenger.features import (
-    add_calendar_features,
-    add_seats,
-    drop_implausible_passengers,
-    load_capacity,
-    normalize_aircraft_type,
-)
+from regression_passenger.dataset import read_raw_month, validate_schema
+from regression_passenger.features import load_capacity
 from regression_passenger.modeling.backtest import median_baseline
 from regression_passenger.modeling.pipelines import INPUT_COLUMNS, RANDOM_STATE, TRUSTED_TYPES
+from regression_passenger.modeling.recent import MONITORING_RAW_DIR, prepare_month
 from regression_passenger.modeling.significance import (
     N_BOOTSTRAP,
     bootstrap_mae_difference,
     daily_error_sums,
 )
 from regression_passenger.modeling.train_final import MODEL_PATH, PARTS
-from regression_passenger.processing import (
-    add_target,
-    drop_incomplete_rows,
-    drop_zero_target,
-    select_and_type_columns,
-)
-from regression_passenger.schemas import (
-    SCHEDULED_DEPARTURE_COLUMN,
-    TARGET_COLUMN,
-    UNKNOWN_AIRCRAFT_TYPE,
-)
+from regression_passenger.schemas import SCHEDULED_DEPARTURE_COLUMN, TARGET_COLUMN
 
 app = typer.Typer()
 
-MONITORING_RAW_DIR = PROJ_ROOT / "data" / "monitoring" / "raw"
 ROUTE_AIRCRAFT = ["origin_airport", "airline", "aircraft_type"]
 # Month and trend day change by construction in a later period: not drift.
 DRIFT_FEATURES = [
@@ -78,35 +54,6 @@ DRIFT_FEATURES = [
     "departure_hour",
     "departure_day_of_week",
 ]
-
-
-def share(removed: int, total: int) -> float:
-    return round(removed / total, 5) if total else 0.0
-
-
-def prepare_month(raw: pd.DataFrame, capacity: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    """The training pipeline's steps on one raw month, and what each step removed."""
-    scoped = deduplicate_commercial(
-        filter_passenger_service(filter_departures(raw[is_commercial(raw)]))
-    )
-    with_target = add_target(scoped)
-    non_zero = drop_zero_target(with_target)
-    typed = select_and_type_columns(non_zero)
-    complete = drop_incomplete_rows(typed)
-    normalized = complete.assign(aircraft_type=normalize_aircraft_type(complete["aircraft_type"]))
-    plausible = drop_implausible_passengers(normalized, capacity)
-    features = add_seats(add_calendar_features(plausible), capacity)
-    quality = {
-        "raw_rows": len(raw),
-        "in_scope": len(scoped),
-        "zero_target_share": share(len(with_target) - len(non_zero), len(with_target)),
-        "incomplete_share": share(len(typed) - len(complete), len(typed)),
-        "implausible_share": share(len(normalized) - len(plausible), len(normalized)),
-        "unknown_aircraft_share": share(
-            int((plausible["aircraft_type"] == UNKNOWN_AIRCRAFT_TYPE).sum()), len(plausible)
-        ),
-    }
-    return features, quality
 
 
 def psi(reference: pd.Series, current: pd.Series, floor: float = 1e-4) -> float:

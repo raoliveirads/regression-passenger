@@ -18,8 +18,8 @@ stages:
       size: 9835
     - path: regression_passenger/schemas.py
       hash: md5
-      md5: 2b1c308cc786a7414958c4719b1898c3
-      size: 11043
+      md5: b3b2df56a8f7259b06db94bc4c523ca4
+      size: 11377
     outs:
     - path: data/interim/departures.parquet
       hash: md5
@@ -46,8 +46,8 @@ stages:
       size: 4899
     - path: regression_passenger/schemas.py
       hash: md5
-      md5: 2b1c308cc786a7414958c4719b1898c3
-      size: 11043
+      md5: b3b2df56a8f7259b06db94bc4c523ca4
+      size: 11377
     outs:
     - path: data/processed/departures.parquet
       hash: md5
@@ -74,8 +74,8 @@ stages:
       size: 6208
     - path: regression_passenger/schemas.py
       hash: md5
-      md5: 2b1c308cc786a7414958c4719b1898c3
-      size: 11043
+      md5: b3b2df56a8f7259b06db94bc4c523ca4
+      size: 11377
     outs:
     - path: data/processed/features.parquet
       hash: md5
@@ -94,8 +94,8 @@ stages:
       size: 1092
     - path: regression_passenger/schemas.py
       hash: md5
-      md5: 2b1c308cc786a7414958c4719b1898c3
-      size: 11043
+      md5: b3b2df56a8f7259b06db94bc4c523ca4
+      size: 11377
     - path: regression_passenger/splits.py
       hash: md5
       md5: 71049a26e9a566edb21133f01b93a492
@@ -124,8 +124,8 @@ stages:
       size: 6302
     - path: regression_passenger/schemas.py
       hash: md5
-      md5: 2b1c308cc786a7414958c4719b1898c3
-      size: 11043
+      md5: b3b2df56a8f7259b06db94bc4c523ca4
+      size: 11377
     outs:
     - path: reports/baselines.json
       hash: md5
@@ -153,8 +153,8 @@ stages:
       size: 5358
     - path: regression_passenger/schemas.py
       hash: md5
-      md5: 2b1c308cc786a7414958c4719b1898c3
-      size: 11043
+      md5: b3b2df56a8f7259b06db94bc4c523ca4
+      size: 11377
     - path: reports/baselines.json
       hash: md5
       md5: 4d02f89cb62a66ff6c933b96937da573
@@ -171,11 +171,28 @@ stages:
   train_final:
     cmd: python -m regression_passenger.modeling.train_final
     deps:
+    - path: data/external/aircraft_capacity.csv
+      hash: md5
+      md5: 70dd421ece05e32793aad48ba8efb5f2
+      size: 1615
+    - path: data/monitoring/raw
+      hash: md5
+      md5: 7544e7de4669f4ed2cf6a85893b35d59.dir
+      size: 171903925
+      nfiles: 5
     - path: data/processed/splits
       hash: md5
       md5: 86a52038af86af653f354858aabf4c44.dir
       size: 14070699
       nfiles: 3
+    - path: regression_passenger/dataset.py
+      hash: md5
+      md5: 69854e3d2540a267d04a8834e59a4fb1
+      size: 9835
+    - path: regression_passenger/features.py
+      hash: md5
+      md5: acf0784ec221abc6a5be4b08393b705d
+      size: 6208
     - path: regression_passenger/modeling/fallback.py
       hash: md5
       md5: dd1c6fa0c42988a8175f2d5436ca2aef
@@ -188,10 +205,22 @@ stages:
       hash: md5
       md5: 282da71fb0933fb5925a7d1538b2ca28
       size: 10911
+    - path: regression_passenger/modeling/recent.py
+      hash: md5
+      md5: eb9ec02c992003e8d93f7b3bd3b88849
+      size: 3902
     - path: regression_passenger/modeling/train_final.py
       hash: md5
-      md5: 044b734c3f6b0b4167d0bdeec9fded95
-      size: 3417
+      md5: 658b446c704bdfbfb61ecf8d85289495
+      size: 4434
+    - path: regression_passenger/processing.py
+      hash: md5
+      md5: 641f740c002b9c79f4bf5bb221de5895
+      size: 4899
+    - path: regression_passenger/schemas.py
+      hash: md5
+      md5: b3b2df56a8f7259b06db94bc4c523ca4
+      size: 11377
     params:
       params.yaml:
         final_model:
@@ -207,16 +236,16 @@ stages:
     outs:
     - path: models/baseline.json
       hash: md5
-      md5: bc9159005b95837712ef6bb6be0d334c
-      size: 33561
+      md5: 20cf675c784479b044da277a0777b82e
+      size: 35588
     - path: models/final_model.skops
       hash: md5
-      md5: 81283cbd8a278b69111987a6963210b2
-      size: 15814805
+      md5: c30a1f60f754a4123cb4945ce3df1a7a
+      size: 15912838
     - path: reports/final_model.json
       hash: md5
-      md5: ce62a60c20815495689944ae88f39777
-      size: 152
+      md5: 668443668737c3eb25014d97bb74f661
+      size: 238
   monitor:
     cmd: python -m regression_passenger.modeling.monitor
     deps:
@@ -252,8 +281,8 @@ stages:
       size: 7422
     - path: regression_passenger/modeling/monitor.py
       hash: md5
-      md5: b6f58a8ee08bfe805dfaf2301dba399f
-      size: 10204
+      md5: 1cf5c598962bb4eb370b259a24917818
+      size: 8486
     - path: regression_passenger/modeling/significance.py
       hash: md5
       md5: 22d1491a5b8c61be534693117a42a1a7
@@ -314,16 +343,16 @@ stages:
       size: 6208
     - path: regression_passenger/modeling/challenger.py
       hash: md5
-      md5: 44d22458efd22f98cb4e65d6a544d34f
-      size: 6779
+      md5: 1a7abbf1dee407aca7e93635ddf0fb1c
+      size: 6167
     - path: regression_passenger/modeling/fallback.py
       hash: md5
       md5: dd1c6fa0c42988a8175f2d5436ca2aef
       size: 3054
     - path: regression_passenger/modeling/monitor.py
       hash: md5
-      md5: b6f58a8ee08bfe805dfaf2301dba399f
-      size: 10204
+      md5: 1cf5c598962bb4eb370b259a24917818
+      size: 8486
     - path: regression_passenger/modeling/pipelines.py
       hash: md5
       md5: 282da71fb0933fb5925a7d1538b2ca28

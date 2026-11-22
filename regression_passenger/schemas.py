@@ -269,6 +269,13 @@ FEATURES_SCHEMA = (
     .set_name("features_departures")
 )
 
+# The months after the training period (modeling/recent.py): the same contract,
+# with their own years. DATA_YEARS keeps pinning the training-period stages.
+RECENT_YEARS = [2026]
+RECENT_FEATURES_SCHEMA = FEATURES_SCHEMA.update_column(
+    "reference_year", checks=pa.Check.isin(RECENT_YEARS)
+).set_name("recent_features_departures")
+
 # Reference table data/external/aircraft_capacity.csv (hand-curated, kept in
 # Git so every value change is reviewable). max_seats is the maximum certified
 # seating of each type; ceiling_seats is the upper bound used for the

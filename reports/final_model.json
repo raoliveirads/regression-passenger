@@ -1,7 +1,10 @@
 {
-  "training_flights": 1554272,
+  "training_flights": 1886788,
+  "split_flights": 1554272,
+  "recent_flights": 332516,
+  "duplicate_key_flights": 0,
   "first_day": "2023-12-31",
-  "last_day": "2026-01-01",
-  "train_mae": 17.379,
-  "prediction_checksum": 223035133.4
+  "last_day": "2026-05-31",
+  "train_mae": 17.454,
+  "prediction_checksum": 272368363.5
 }
