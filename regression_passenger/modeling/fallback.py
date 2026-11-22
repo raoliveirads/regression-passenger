@@ -23,6 +23,8 @@ import pandas as pd
 from regression_passenger.schemas import TARGET_COLUMN
 
 ROUTE_AIRCRAFT = ["origin_airport", "airline", "aircraft_type"]
+# Where register.py logs the table in each model version's MLflow run.
+FALLBACK_ARTIFACT = "fallback/baseline.json"
 SEPARATOR = "|"
 
 
