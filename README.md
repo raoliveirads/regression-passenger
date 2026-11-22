@@ -21,9 +21,11 @@ The primary metric is **MAE** (mean absolute error, in passengers per flight): r
 
 Measured once on October-December 2025, a period that influenced no modeling decision, with expectations committed before the evaluation. The details, including where the model is weaker than the baseline, are in [Robust validation and test](#robust-validation-and-test).
 
+After deployment, on the first five months of 2026 (never seen in training): the model beat the baseline in 4 of 5 months (gain −1.2 to −1.9 passengers; February not significant), a fallback to the baseline for unseen route + aircraft pairs was adopted, and retraining with recent months was adopted by a pre-registered champion vs. challenger rule (−0.16 [−0.19, −0.14] on March-May). The served model is now **version 3**, trained up to May 2026. See [Deployment and monitoring](#deployment-and-monitoring).
+
 ## Data pipeline
 
-**Source**: [ANAC — Airport Movement Data (RIMA)](https://www.gov.br/anac/pt-br/acesso-a-informacao/dados-abertos/areas-de-atuacao/operador-aeroportuario/dados-de-movimentacao-aeroportuaria), January 2024 to December 2025 (24 monthly CSV files). One row of the final dataset is one departing flight.
+**Source**: [ANAC — Airport Movement Data (RIMA)](https://www.gov.br/anac/pt-br/acesso-a-informacao/dados-abertos/areas-de-atuacao/operador-aeroportuario/dados-de-movimentacao-aeroportuaria), January 2024 to December 2025 (24 monthly CSV files) for development and evaluation, and January to May 2026 (`data/monitoring/raw`, the latest months published) for monitoring and retraining. One row of the final dataset is one departing flight.
 
 The pipeline is declared as [DVC](https://dvc.org) stages in `dvc.yaml`, with data **and code** as dependencies: `uv run dvc repro` rebuilds only what changed, and `dvc.lock` pins, at every commit, the exact code, inputs and outputs. Each data stage validates its output against a [pandera](https://pandera.readthedocs.io) contract (`regression_passenger/schemas.py`) before writing it, so a dataset that breaks its contract is never saved.
 
@@ -39,9 +41,14 @@ flowchart LR
     baselines --> relevance
     splits --> final[train_final]
     params[(params.yaml)] --> final
+    recent[(data/monitoring/raw.dvc)] --> final
+    final --> monitor[monitor *frozen*]
+    final --> challenger[challenger *frozen*]
+    recent --> monitor
+    recent --> challenger
 ```
 
-`evaluate_feature_relevance` reads both the splits and the baseline configuration selected by `evaluate_baselines`. `uv run dvc dag` draws the stages; Git-tracked inputs such as the capacity table are listed as dependencies in `dvc.yaml`.
+`evaluate_feature_relevance` reads both the splits and the baseline configuration selected by `evaluate_baselines`. `uv run dvc dag` draws the stages; Git-tracked inputs such as the capacity table are listed as dependencies in `dvc.yaml`. The stages `monitor` and `challenger` are frozen (`dvc freeze`): their reports describe registry version 2, and rerunning them with the current model would score it on its own training months (see [Deployment and monitoring](#deployment-and-monitoring)).
 
 | Layer | File | Built by | Rows | What happens |
 |---|---|---|---|---|
@@ -277,7 +284,7 @@ Against the pre-registration:
 
 The final model's settings live in `params.yaml`: the tuned hyperparameters and the input columns it does not use, each with the reason for the decision. `regression_passenger/modeling/final_config.py` reads and validates them with Pydantic (unknown keys, wrong types, out-of-range values and unknown columns fail when the file is read), and every script that trains the final model reads them from there.
 
-The DVC stage `train_final` fits that configuration on every labelled flight (train + valid + test, January 2024 to December 2025): the test period has served its purpose, and for deployment its flights are the most recent data. `params.yaml` is declared as a stage parameter, so a change in a hyperparameter, the code or the data retrains the model on `dvc repro`. The skops archive is not byte-identical between runs (it stores write times), so `reports/final_model.json` records the training MAE and a checksum of the predictions, which a forced rebuild reproduces.
+The DVC stage `train_final` fits that configuration on every labelled flight: train + valid + test (January 2024 to December 2025) and, since the champion vs. challenger comparison adopted retraining, the months in `data/monitoring/raw` (January to May 2026, 1,886,788 flights in total). The test period has served its purpose, and for deployment its flights are training data like any other. Next to the model, it saves the baseline table of the same flights (`models/baseline.json`), the fallback for unseen pairs. `params.yaml` is declared as a stage parameter, so a change in a hyperparameter, the code or the data retrains the model on `dvc repro`. The skops archive is not byte-identical between runs (it stores write times), so `reports/final_model.json` records the training MAE and a checksum of the predictions, which a forced rebuild reproduces.
 
 ### Model registry and promotion rule
 
@@ -286,12 +293,88 @@ The DVC stage `train_final` fits that configuration on every labelled flight (tr
 1. it was trained from committed code (the version's `git_commit` tag reproduces it), and
 2. its configuration is the one evaluated once on the test period. A different configuration is a different model: it needs its own backtest and significance test first.
 
-Retraining the same configuration on newer data passes this rule; comparing a retrained model against the current champion on the most recent flights is part of deployment.
+Retraining the same configuration on newer data passes this rule, but only after the retraining procedure itself has beaten the champion on recent months ([Champion vs. challenger](#champion-vs-challenger-and-version-3)). Versions so far: **1** (model trained up to December 2025), **2** (the same model plus its baseline table for the fallback; identical predictions, checked by the checksum), **3** (retrained up to May 2026, current `@champion`).
 
 ```bash
 make data                                                   # dvc repro, including train_final
 uv run python -m regression_passenger.modeling.register     # new registered version; promoted if it qualifies
 ```
+
+## Deployment and monitoring
+
+### Prediction API
+
+`regression_passenger/api.py` is a [FastAPI](https://fastapi.tiangolo.com) service. On startup it loads the model at `MODEL_URI` (default `models:/passenger-forecast@champion`, or a local exported folder in the Docker image), its version and its baseline table.
+
+- `GET /health`: status and the model version being served.
+- `POST /predict`: 1 to 1,000 flights per request. Each flight is validated by a Pydantic model (`serving.py`): ICAO airport code, airline, aircraft type, scheduled departure (local time), nature (`D`/`I`) and service type (`J`/`G`/`B`/`C`); unknown fields and invalid values are rejected with a 422 that names the field. The response gives the predicted passengers, the source of each prediction (`model` or `baseline`) and the model version.
+
+The request goes through the same feature functions as the training data (`features.py`: aircraft code normalization, calendar features), so serving cannot compute a feature differently from training. Logs use [loguru](https://loguru.readthedocs.io): readable lines locally, one JSON object per line when `LOG_JSON=true` (the default in the image), with the number of flights, fallbacks, latency and model version as separate fields. No secrets are needed; configuration that changes between environments comes from environment variables.
+
+```bash
+make api   # http://127.0.0.1:8000/docs for the interactive documentation
+curl -s -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json" \
+  -d '{"flights": [{"origin_airport": "SBGR", "airline": "TAM", "aircraft_type": "A320", "scheduled_departure": "2026-01-15T07:30:00", "flight_nature": "D", "service_type": "J"}]}'
+```
+
+### Fallback for unseen route + aircraft pairs
+
+The test showed the model much worse than the baseline on route + aircraft pairs absent from its training data (the target encoding falls back to the global mean and ignores the aircraft). A fallback to the baseline for those pairs could not be evaluated on the test (it was already used), so it was pre-registered and evaluated on January-May 2026: on the 450 affected flights, the baseline erred less (49.3 vs 56.6), and the overall difference was −0.010, 95% CI [−0.015, −0.005]. Adopted. The rule lives in one function (`fallback.predict_with_fallback`), used by the API and by every evaluation of a served model.
+
+### Docker image
+
+The `Dockerfile` has two stages:
+
+| Stage | Content | Built by |
+|---|---|---|
+| `app` | Python 3.11 slim, dependencies from `uv.lock` without dev tools, the code, the capacity table; non-root user, JSON logs, health check | CI, on every push, with an import test inside the image |
+| `serving` | `app` + one exported model version | Locally: `make docker-build` |
+
+The image does not depend on the local MLflow database: `modeling/export_model.py` copies the `@champion` version (model, baseline table and version number) to `build/serving/`, which the `serving` stage copies in. In a real deployment, a release pipeline with access to the registry would build that stage; here the registry is local, so CI builds only `app`. `.dockerignore` allows only the files the image needs (no data, no `.env`). Image size: 3.5 GB on disk (763 MB compressed); it includes analysis libraries the API does not use, because the project has a single group of core dependencies (a serving-only dependency group would make it smaller).
+
+```bash
+make docker-build   # export the champion and build the serving image
+make docker-run     # http://127.0.0.1:8000/health
+```
+
+### Monitoring: January-May 2026
+
+`modeling/monitor.py` (DVC stage `monitor`) scored the deployed model (version 2, trained up to December 2025) on the five months after its training data, with expectations committed before the first run (`reports/monitoring_preregistration.md`). Each month goes through the training pipeline's functions in the same order (`modeling/recent.py`; a parity test checks it against the pipeline's output).
+
+| Month | Flights | Model MAE | Baseline MAE | Gain (95% CI) | Median bias | Passengers per flight vs. same month of 2025 |
+|---|---|---|---|---|---|---|
+| 2026-01 | 71,695 | 16.62 | 17.78 | −1.16 [−1.31, −1.01] | −2.22 | +6.3% |
+| 2026-02 | 62,183 | 18.94 | 19.27 | −0.33 [−0.74, +0.06] | −4.74 | +7.6% |
+| 2026-03 | 68,830 | 17.99 | 19.86 | −1.87 [−2.14, −1.63] | −0.05 | +2.3% |
+| 2026-04 | 64,122 | 20.19 | 21.63 | −1.43 [−1.83, −1.04] | −1.53 | +1.9% |
+| 2026-05 | 65,686 | 18.80 | 20.50 | −1.70 [−1.99, −1.42] | −0.42 | +3.3% |
+
+- The model beat the baseline in 4 of 5 months; February, the month of fastest growth, is not significant. The expectation "every month" was not met.
+- The median bias is negative in every month (the model predicts a little below demand) and worst when growth is fastest, but it did not get worse over time, as expected.
+- Feature drift (population stability index against the training data): below 0.1 everywhere except `aircraft_type`, rising from 0.074 to 0.137 (moderate shift: fleet changes).
+- Data quality: zero-passenger, incomplete and above-capacity shares below the training period's; no data alert.
+
+### Champion vs. challenger and version 3
+
+Is retraining worth it? `modeling/challenger.py` (DVC stage `challenger`) compared the deployed model with the same configuration retrained with January-February 2026, both scored on March-May 2026 as the API serves them (fallback included). The decision rule was committed before the first run (`reports/challenger_preregistration.md`, commit 9e1f462 on the PR branch, 2026-11-22 01:17 UTC): adopt retraining if the pooled 95% interval of MAE(challenger) − MAE(champion) is entirely below zero and no month is clearly worse.
+
+| Months | Champion MAE | Challenger MAE | Difference (95% CI) |
+|---|---|---|---|
+| March | 17.99 | 17.70 | −0.29 [−0.33, −0.26] |
+| April | 20.16 | 20.06 | −0.10 [−0.13, −0.07] |
+| May | 18.78 | 18.69 | −0.09 [−0.11, −0.07] |
+| **March-May** | **18.95** | **18.79** | **−0.16 [−0.19, −0.14]** |
+
+Retraining was adopted. Against the pre-registration: the difference fell inside the expected range, but the expected verdict (keep the champion) and the expected mechanism were wrong. The median bias barely moved, so the gain is not a level correction, and unseen pairs (300 → 106 flights) explain only a small part; the likely source is the updated pattern of known route + aircraft pairs, consistent with the aircraft type drift (not measured directly). The gain is largest right after training and shrinks within two months, which argues for periodic retraining, each time through this comparison.
+
+Following the rule, the production model was retrained on every month up to May 2026 (`train_final`), registered as **version 3** and promoted to `@champion`; the Docker image serves it. The recent months enter training through the same preparation the challenger used (`modeling/recent.py`), checked by their own contract (`RECENT_FEATURES_SCHEMA`: the features contract with year 2026) and for flights reported in two monthly files (none). The training-period contracts, the splits and the test evaluation are unchanged.
+
+### Known limitations of the deployment
+
+- Version 3 has no out-of-sample monitoring yet: that needs months after May 2026, not yet published by ANAC. The monitor and challenger stages are frozen as the record of version 2; the next cycle needs a new folder of months, the monitoring reference extended to the recent months, and a new challenger cutoff.
+- The registry and the MLflow tracking store are local (SQLite): no shared server, no access control.
+- The API has no authentication, rate limiting or request persistence; it is a service to run behind a gateway, not a public endpoint.
+- Retraining is triggered by hand. The evidence here (aircraft type drift, a gain that fades within two months) suggests a monthly or bimonthly schedule, gated by the champion vs. challenger rule.
 
 ## How to run
 
@@ -315,6 +398,15 @@ uv run dvc metrics show
 ```
 
 > **Note**: the DVC remote is currently local to the author's machine. To rebuild from scratch elsewhere, download the 24 monthly files (2024-2025) from ANAC into `data/raw/` and run `uv run dvc repro`.
+
+### Serving
+
+```bash
+make api            # local API with the @champion version from the MLflow registry
+make export-model   # copy the @champion version to build/serving/
+make docker-build   # export + build the serving image (Docker Desktop running)
+make docker-run     # run the image on port 8000
+```
 
 ### Notebook setup (once per clone)
 
@@ -345,14 +437,17 @@ The tests use small hand-made tables, never the real data files, and import colu
 | Contracts (`schemas.py`) | Each contract accepts a valid row and rejects what it exists to catch: a leakage column coming back, general aviation, malformed passenger counts, duplicate keys, codes that should have been normalized, columns out of order |
 | Split (`splits.py`) | Each flight lands in exactly one part at the date boundaries |
 | Modeling | Comparison report, detrending, the tuning stopping rule, sensitivity, backtest folds and baseline, the test-evaluation guard |
+| Deployment | API: health, feature computation, request validation (422s), the fallback for unseen pairs, loading an exported folder; the baseline table equals the evaluated baseline; monitoring parity with the training pipeline and the PSI; the challenger's split boundary and decision rule; the recent-data contract and cross-month duplicates |
 
-**Regression tests** cover every bug found during the project: business-key deduplication colliding rows whose key has a missing part (pandas treats `NaN == NaN` as equal), an empty airline operator passing as commercial, a negative zero flipping in the comparison report, a dirty run winning a tie, and feature columns out of contract order. Each was checked to fail on the old code. Data-loading `main` functions are covered by `dvc repro` and the contracts rather than unit tests. Coverage: <COVERAGE>% of `regression_passenger/`.
+**Regression tests** cover every bug found during the project: business-key deduplication colliding rows whose key has a missing part (pandas treats `NaN == NaN` as equal), an empty airline operator passing as commercial, a negative zero flipping in the comparison report, a dirty run winning a tie, and feature columns out of contract order. Each was checked to fail on the old code. Data-loading `main` functions are covered by `dvc repro` and the contracts rather than unit tests. Coverage: 52% of `regression_passenger/`.
 
 ## Project Organization
 
 ```
 ├── LICENSE                 <- MIT license
-├── Makefile                <- Shortcuts: setup, lint, format, test, coverage, data, mlflow-ui
+├── Makefile                <- Shortcuts: setup, lint, format, test, coverage, data, mlflow-ui, api, export-model, docker-build, docker-run
+├── Dockerfile              <- API image: app stage (CI) and serving stage (with an exported model)
+├── .dockerignore           <- Allow-list of what goes into the image
 ├── README.md               <- This file
 ├── pyproject.toml          <- Project metadata, dependencies (core + dev groups), tool config (ruff)
 ├── uv.lock                 <- Locked dependency versions (reproducible environment via uv)
@@ -362,7 +457,7 @@ The tests use small hand-made tables, never the real data files, and import colu
 ├── .gitattributes          <- nbstripout filter for notebooks
 ├── .pre-commit-config.yaml <- Pre-commit hooks (ruff check + format, no direct commits to main)
 ├── .github/
-│   ├── workflows/ci.yml    <- CI: lint, format check, tests on every push/PR
+│   ├── workflows/ci.yml    <- CI: lint, format check, tests and the app image build on every push/PR
 │   ├── dependabot.yml      <- Keeps GitHub Actions versions up to date
 │   └── pull_request_template.md
 │
@@ -371,6 +466,7 @@ The tests use small hand-made tables, never the real data files, and import colu
 │   ├── raw                 <- Original ANAC CSVs, never modified
 │   ├── interim             <- Scoped, deduplicated departures
 │   ├── processed           <- Processed departures, features and train/valid/test splits
+│   ├── monitoring/raw.dvc  <- Pointer to the January-May 2026 ANAC CSVs (monitoring and retraining)
 │   └── external
 │       └── aircraft_capacity.csv  <- Maximum seating per aircraft type (hand-curated, in Git)
 │
@@ -387,9 +483,15 @@ The tests use small hand-made tables, never the real data files, and import colu
 │   ├── test_preregistration.md <- Test expectations, committed before the evaluation
 │   ├── test_results.json       <- Test results (and test_by_segment.csv, test_by_month.csv)
 │   ├── final_model.json        <- Final model summary: flights, period, training MAE, prediction checksum
+│   ├── monitoring_preregistration.md <- Monitoring expectations, committed before the first run
+│   ├── monitoring*.csv / .json <- Monthly errors, data quality, drift and the fallback evaluation (version 2)
+│   ├── challenger_preregistration.md <- Retraining decision rule, committed before the first run
+│   ├── challenger.json         <- Champion vs. challenger results (DVC metrics)
 │   └── figures/                <- SHAP and sensitivity plots
 ├── models/
-│   └── final_model.skops   <- Final model from train_final (DVC output, not in Git)
+│   ├── final_model.skops   <- Final model from train_final (DVC output, not in Git)
+│   └── baseline.json       <- Baseline table of the same flights, the fallback (DVC output)
+├── build/serving/          <- Exported champion for the Docker image (not in Git)
 ├── references/             <- Data dictionaries and supporting documentation
 ├── tests/                  <- Test suite (pytest): data preparation, contracts, split, features and modeling
 │
@@ -400,6 +502,8 @@ The tests use small hand-made tables, never the real data files, and import colu
     ├── processing.py       <- Interim → processed (target, exclusions, types)
     ├── features.py         <- Processed → features (stateless transformations)
     ├── splits.py           <- Time-based train/valid/test split
+    ├── serving.py          <- API request and response models (Pydantic) and their features
+    ├── api.py              <- FastAPI service: /health and /predict
     └── modeling/
         ├── baselines.py          <- Hierarchical group-statistic baselines
         ├── feature_relevance.py  <- Out-of-sample feature relevance on baseline residuals
@@ -416,14 +520,19 @@ The tests use small hand-made tables, never the real data files, and import colu
         ├── evaluate_test.py      <- Single test evaluation with honesty guards
         ├── final_config.py       <- Final model configuration from params.yaml (Pydantic)
         ├── train_final.py        <- Final model training (DVC stage train_final)
-        └── register.py           <- MLflow Model Registry versions and the champion promotion rule
+        ├── register.py           <- MLflow Model Registry versions and the champion promotion rule
+        ├── fallback.py           <- Baseline table and the served prediction with fallback
+        ├── export_model.py       <- Copy a registry version to a folder for the Docker image
+        ├── recent.py             <- Months after the splits, prepared like the training data
+        ├── monitor.py            <- Monthly monitoring: errors, bias, drift, data quality
+        └── challenger.py         <- Champion vs. challenger comparison and decision rule
 ```
 
 ## Status
 
-**Done**: environment and CI; exploratory data analysis; data preparation with versioning (DVC) and data contracts; feature engineering, time-based split and baselines (baseline to beat: 18.26 MAE); three model families compared with experiment tracking; significance testing, detrending (not adopted) and Optuna tuning (best: gradient boosting, **17.30 MAE**); explainability (global and local SHAP) and sensitivity analysis; an improvement cycle on what the explanations found (seat capacity tried and not adopted); rolling-origin backtest (trend feature removed) and a single, pre-registered test evaluation (**test MAE 17.05 vs 18.95 for the baseline**); unit and regression tests for data preparation, contracts and modeling; the final model as a DVC stage, configured in `params.yaml` and registered in MLflow with a promotion rule.
+**Done**: environment and CI; exploratory data analysis; data preparation with versioning (DVC) and data contracts; feature engineering, time-based split and baselines (baseline to beat: 18.26 MAE); three model families compared with experiment tracking; significance testing, detrending (not adopted) and Optuna tuning (best: gradient boosting, **17.30 MAE**); explainability (global and local SHAP) and sensitivity analysis; an improvement cycle on what the explanations found (seat capacity tried and not adopted); rolling-origin backtest (trend feature removed) and a single, pre-registered test evaluation (**test MAE 17.05 vs 18.95 for the baseline**); unit and regression tests for data preparation, contracts and modeling; the final model as a DVC stage, configured in `params.yaml` and registered in MLflow with a promotion rule; a FastAPI service with request validation and structured logs; a Docker image built in CI; pre-registered monitoring on January-May 2026, a fallback for unseen pairs, and a champion vs. challenger comparison that adopted retraining (version 3 in production).
 
-**Next**: deployment: a FastAPI service serving the champion, Docker, monitoring and retraining.
+**Next**: final documentation (model and data cards, critical analysis) and publication.
 
 This is a work-in-progress portfolio project. Business context, planning and architecture decisions are tracked outside this repository and will be consolidated into the final documentation.
 
