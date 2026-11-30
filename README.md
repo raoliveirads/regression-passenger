@@ -1,8 +1,17 @@
 # Passenger Forecast — Airport Traffic
 
-<a target="_blank" href="https://cookiecutter-data-science.drivendata.org/">
-    <img src="https://img.shields.io/badge/CCDS-Project%20template-328F97?logo=cookiecutter" />
-</a>
+[![CI](https://github.com/raoliveirads/regression-passenger/actions/workflows/ci.yml/badge.svg)](https://github.com/raoliveirads/regression-passenger/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+![Python 3.11](https://img.shields.io/badge/python-3.11-3776AB?logo=python&logoColor=white)
+![uv](https://img.shields.io/badge/uv-package%20manager-DE5FE9?logo=uv&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-models-F7931E?logo=scikitlearn&logoColor=white)
+![DVC](https://img.shields.io/badge/DVC-pipeline-13ADC7?logo=dvc&logoColor=white)
+![MLflow](https://img.shields.io/badge/MLflow-tracking%20%26%20registry-0194E2?logo=mlflow&logoColor=white)
+![pandera](https://img.shields.io/badge/pandera-data%20contracts-4B8BBE)
+![FastAPI](https://img.shields.io/badge/FastAPI-serving-009688?logo=fastapi&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-image-2496ED?logo=docker&logoColor=white)
+![Ruff](https://img.shields.io/badge/code%20style-ruff-D7FF64?logo=ruff&logoColor=black)
+[![CCDS](https://img.shields.io/badge/CCDS-project%20template-328F97?logo=cookiecutter)](https://cookiecutter-data-science.drivendata.org/)
 
 Predicting the total number of passengers on a departing flight, using only information available before departure (route, airline, aircraft type, scheduled time), from Brazil's civil aviation regulator (ANAC) airport movement data.
 
@@ -50,13 +59,16 @@ flowchart LR
 
 `evaluate_feature_relevance` reads both the splits and the baseline configuration selected by `evaluate_baselines`. `uv run dvc dag` draws the stages; Git-tracked inputs such as the capacity table are listed as dependencies in `dvc.yaml`. The stages `monitor` and `challenger` are frozen (`dvc freeze`): their reports describe registry version 2, and rerunning them with the current model would score it on its own training months (see [Deployment and monitoring](#deployment-and-monitoring)).
 
-| Layer | File | Built by | Rows | What happens |
-|---|---|---|---|---|
-| raw | `data/raw/*.csv` | `dvc add` | 4,627,520 | Original files, versioned with DVC (ANAC may revise published files) |
-| interim | `data/interim/departures.parquet` | `build_interim` | 1,570,473 | Scope: commercial aviation, departures only, passenger service types J/G/B/C, deduplicated by business key |
-| processed | `data/processed/departures.parquet` | `build_processed` | 1,555,532 | Target added; zero-passenger flights and rows with missing values excluded; only pre-departure columns, with explicit types |
-| features | `data/processed/features.parquet` | `build_features` | 1,554,272 | Aircraft codes normalized; passenger counts above aircraft capacity excluded; calendar features added |
-| splits | `data/processed/splits/{train,valid,test}.parquet` | `build_splits` | 1,146,847 / 203,176 / 204,249 | Time-based split by scheduled departure |
+| Layer | Stage | Rows | What happens |
+|---|---|---|---|
+| raw | `dvc add` | 4,627,520 | Original monthly files, versioned with DVC (ANAC may revise published files) |
+| interim | `build_interim` | 1,570,473 | Commercial aviation, departures only, passenger service types J/G/B/C, deduplicated by business key |
+| processed | `build_processed` | 1,555,532 | Target added; zero-passenger flights and rows with missing values excluded; only pre-departure columns, with explicit types |
+| features | `build_features` | 1,554,272 | Aircraft codes normalized; passenger counts above aircraft capacity excluded; calendar features added |
+| splits | `build_splits` | 1,554,272 | Train 1,146,847, validation 203,176 and test 204,249 rows, split by scheduled departure |
+| recent months | `train_final` | 332,516 | January to May 2026, prepared by the same functions and checked by their own contract; added to the final model's training data |
+
+Files: `data/raw/*.csv`, `data/interim/departures.parquet`, `data/processed/departures.parquet`, `data/processed/features.parquet`, `data/processed/splits/{train,valid,test}.parquet` and `data/monitoring/raw/*.csv`.
 
 ### Key data decisions
 
@@ -476,6 +488,8 @@ The tests use small hand-made tables, never the real data files, and import colu
 │   └── external
 │       └── aircraft_capacity.csv  <- Maximum seating per aircraft type (hand-curated, in Git)
 │
+├── docs/
+│   └── project_documentation.docx  <- Full project documentation, with a model card and a data card
 ├── notebooks/              <- Exploration notebooks (EDA)
 ├── reports/
 │   ├── baselines.json          <- Baseline metrics (DVC metrics)
@@ -536,11 +550,11 @@ The tests use small hand-made tables, never the real data files, and import colu
 
 ## Status
 
-**Done**: environment and CI; exploratory data analysis; data preparation with versioning (DVC) and data contracts; feature engineering, time-based split and baselines (baseline to beat: 18.26 MAE); three model families compared with experiment tracking; significance testing, detrending (not adopted) and Optuna tuning (best: gradient boosting, **17.30 MAE**); explainability (global and local SHAP) and sensitivity analysis; an improvement cycle on what the explanations found (seat capacity tried and not adopted); rolling-origin backtest (trend feature removed) and a single, pre-registered test evaluation (**test MAE 17.05 vs 18.95 for the baseline**); unit and regression tests for data preparation, contracts and modeling; the final model as a DVC stage, configured in `params.yaml` and registered in MLflow with a promotion rule; a FastAPI service with request validation and structured logs; a Docker image built in CI; pre-registered monitoring on January-May 2026, a fallback for unseen pairs, and a champion vs. challenger comparison that adopted retraining (version 3 in production).
+**Complete.** The full documentation, with a model card and a data card, is in [`docs/project_documentation.docx`](docs/project_documentation.docx).
 
-**Next**: final documentation (model and data cards, critical analysis) and publication.
+What the project covers, in order: environment and CI; exploratory data analysis; data preparation with DVC and data contracts; feature engineering, a time-based split and baselines (baseline to beat: 18.26 MAE); three model families with experiment tracking; significance testing and Optuna tuning; global and local SHAP and a sensitivity analysis; a rolling-origin backtest and a single pre-registered test evaluation (**test MAE 17.05 vs 18.95 for the baseline**); unit and regression tests; the final model as a DVC stage, registered in MLflow with a promotion rule; a FastAPI service and a Docker image built in CI; pre-registered monitoring on January-May 2026, a fallback for unseen route + aircraft pairs, and a champion vs. challenger comparison that adopted retraining (**version 3 in production**).
 
-This is a work-in-progress portfolio project. Business context, planning and architecture decisions are tracked outside this repository and will be consolidated into the final documentation.
+**Possible next steps**: monitor version 3 when ANAC publishes the months after May 2026; try the destination or the flight number as a feature; measure the error by route size and airport.
 
 ---
 
