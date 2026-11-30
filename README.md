@@ -389,15 +389,21 @@ make         # lists every shortcut
 
 Every `make` target is a shortcut for the `uv run ...` commands shown below; they can be run directly as well.
 
-### Reproducing the data and metrics
+### Getting the data and reproducing the results
+
+The data is not stored in this repository, and the DVC remote is private. Everything used is public, from [ANAC's open data portal](https://www.gov.br/anac/pt-br/acesso-a-informacao/dados-abertos/areas-de-atuacao/operador-aeroportuario/dados-de-movimentacao-aeroportuaria):
+
+1. Download the monthly files `Movimentacoes_Aeroportuarias_AAAAMM.csv`:
+   - January 2024 to December 2025 (24 files) into `data/raw/`;
+   - January to May 2026 (5 files) into `data/monitoring/raw/`.
+2. Rebuild the pipeline:
 
 ```bash
-uv run dvc pull        # fetch data from the DVC remote (see note below)
-uv run dvc repro       # rebuild only the stages whose inputs changed
+uv run dvc repro         # every stage whose inputs changed
 uv run dvc metrics show
 ```
 
-> **Note**: the DVC remote is currently local to the author's machine. To rebuild from scratch elsewhere, download the 24 monthly files (2024-2025) from ANAC into `data/raw/` and run `uv run dvc repro`.
+`dvc.lock` records the hash of every file used here. ANAC may revise published files: `uv run dvc status` shows which downloaded files differ from the ones in `dvc.lock`, and the results can differ slightly if any do. The stages `monitor` and `challenger` are frozen (their reports describe model version 2) and are not rerun. The MLflow tracking store and model registry are local and not shared; the registry steps (`register.py`, `export_model.py`, the Docker serving image) need a model trained and registered on your machine first.
 
 ### Serving
 
